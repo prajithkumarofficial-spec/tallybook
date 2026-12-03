@@ -16,7 +16,7 @@ both a native Qt Quick GUI (`tally` / `tally open`) and a headless CLI.
 All non-GUI subcommands support `--json` and exit `0` on success or `1` with
 errors on `stderr`.
 
-- **Add an expense** (supports arithmetic like `45/3`, `#category`, and `@date`):
+- **Add an expense** (supports arithmetic like `45/3`, manual `#tag`, and `@date`):
   ```sh
   tally add "14.50 coffee" --json
   tally add "45/3 dinner #food @yesterday" --json

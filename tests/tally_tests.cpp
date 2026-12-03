@@ -46,18 +46,23 @@ private slots:
     {
         const QDate anchor(2026, 12, 4);
 
+        // Automatic sorting is turned off: plain descriptions stay untagged unless #tag or manual tag is chosen.
         const auto coffee = Backend::parseInput("14.50 coffee", anchor);
         QVERIFY(coffee.valid);
         QCOMPARE(coffee.cents, 1450);
         QCOMPARE(coffee.note, QString("coffee"));
-        QCOMPARE(coffee.category, QString("food"));
+        QCOMPARE(coffee.category, QString(""));
         QCOMPARE(coffee.date, anchor);
 
         const auto trailing = Backend::parseInput("morning metro 3.25", anchor);
         QVERIFY(trailing.valid);
         QCOMPARE(trailing.cents, 325);
         QCOMPARE(trailing.note, QString("morning metro"));
-        QCOMPARE(trailing.category, QString("transport"));
+        QCOMPARE(trailing.category, QString(""));
+
+        const auto manualForced = Backend::parseInput("14.50 coffee", anchor, "food");
+        QVERIFY(manualForced.valid);
+        QCOMPARE(manualForced.category, QString("food"));
 
         const auto mathSplit = Backend::parseInput("45/3 dinner #leisure @yesterday", anchor);
         QVERIFY(mathSplit.valid);
@@ -91,11 +96,12 @@ private slots:
         QCOMPARE(disambiguated.cents, 1850);
         QCOMPARE(disambiguated.note, QString("5 guys burger"));
 
+        // German comma decimals do not auto-sort without an explicit tag.
         const auto germanBakery = Backend::parseInput("4,50 Bäckerei", anchor);
         QVERIFY(germanBakery.valid);
         QCOMPARE(germanBakery.cents, 450);
         QCOMPARE(germanBakery.note, QString("Bäckerei"));
-        QCOMPARE(germanBakery.category, QString("food"));
+        QCOMPARE(germanBakery.category, QString(""));
 
         const auto germanTagAndDate = Backend::parseInput("18,90 Apotheke #gesundheit @gestern", anchor);
         QVERIFY(germanTagAndDate.valid);
@@ -139,6 +145,43 @@ private slots:
         QCOMPARE(backend.weekSumCents(), 8000);
         backend.updateSettings("$", 2, "", true);
         QCOMPARE(backend.weekSumCents(), 8700);
+    }
+
+    void managesCustomTagsAndPersists()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("tags.json");
+        {
+            Backend backend(file);
+            // Default starter tags keep the usual 6 categories and omit "Other".
+            QCOMPARE(backend.categories().size(), 6);
+            QVERIFY(backend.resolveTag("other").isEmpty());
+
+            // Add a custom tag "Things", log with #things, then edit & remove tags.
+            QVERIFY(backend.addTag("Things", "orange"));
+            QVERIFY(!backend.addTag("things", "blue")); // duplicate name rejected
+            QCOMPARE(backend.categories().size(), 7);
+            QVERIFY(backend.addQuickExpense("24.00 desk lamp #things"));
+            QCOMPARE(backend.rawExpenses().first().category, QString("things"));
+
+            QVERIFY(backend.updateTag("things", "Gear & Things", "cyan"));
+            QCOMPARE(backend.categoryLabel("things"), QString("Gear & Things"));
+            QCOMPARE(backend.categoryColorKey("things"), QString("cyan"));
+
+            // Deleting a tag removes it from the list and leaves affected expenses untagged.
+            QVERIFY(backend.deleteTag("things"));
+            QCOMPARE(backend.categories().size(), 6);
+            QCOMPARE(backend.rawExpenses().first().category, QString(""));
+
+            // Deleting a built-in tag also persists across reload.
+            QVERIFY(backend.deleteTag("leisure"));
+            QCOMPARE(backend.categories().size(), 5);
+        }
+
+        Backend reloaded(file);
+        QCOMPARE(reloaded.categories().size(), 5);
+        QVERIFY(reloaded.resolveTag("leisure").isEmpty());
+        QCOMPARE(reloaded.rawExpenses().first().category, QString(""));
     }
 
     void editsDeletesUndosRedosAndPersists()
@@ -309,6 +352,8 @@ private slots:
         QCOMPARE(backend.daySumCents(), 3800);
         QCOMPARE(backend.weekSumCents(), 7200);
         QCOMPARE(backend.monthSumCents(), 7200);
+        // Without picking a tag pill, quick entry must stay untagged (manual sorting).
+        QCOMPARE(backend.rawExpenses().last().category, QString(""));
 
         // Switch live to German via Settings backend and verify translations + locale formatting.
         QCoreApplication::installTranslator(&translator);

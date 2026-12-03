@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "filepicker.h"
 
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -19,53 +20,42 @@
 
 namespace {
 
-struct CategoryMeta {
-    const char *id;
-    const char *label;
-    const char *colorKey;
-    QStringList keywords;
+// Ensures QT_TRANSLATE_NOOP keeps default tag labels extractable by lupdate/i18n checks.
+const char *kDefaultTagLabels[] = {
+    QT_TRANSLATE_NOOP("Backend", "Food"),
+    QT_TRANSLATE_NOOP("Backend", "Transit"),
+    QT_TRANSLATE_NOOP("Backend", "Home"),
+    QT_TRANSLATE_NOOP("Backend", "Shop"),
+    QT_TRANSLATE_NOOP("Backend", "Health"),
+    QT_TRANSLATE_NOOP("Backend", "Leisure")
 };
 
-const QVector<CategoryMeta> &categoryCatalog() {
-    static const QVector<CategoryMeta> catalog = {
-        {"food", QT_TRANSLATE_NOOP("Backend", "Food"), "green",
-         {"coffee", "cafe", "tea", "espresso", "latte", "breakfast", "lunch", "dinner", "food",
-          "grocery", "groceries", "pizza", "burger", "snack", "drink", "beer", "bar", "restaurant",
-          "bakery", "milk", "bread", "fruit", "veg", "meal", "takeout", "delivery", "sushi", "chai",
-          "kaffee", "tee", "frühstück", "mittagessen", "abendessen", "essen", "lebensmittel",
-          "supermarkt", "bäcker", "bäckerei", "brötchen", "brot", "milch", "obst", "gemüse",
-          "imbiss", "kantine", "lieferung", "bier", "getränk", "getränke", "rewe", "edeka", "aldi", "lidl"}},
-        {"transport", QT_TRANSLATE_NOOP("Backend", "Transit"), "cyan",
-         {"uber", "lyft", "ola", "taxi", "cab", "bus", "metro", "subway", "train", "rail",
-          "fuel", "gas", "petrol", "diesel", "parking", "toll", "flight", "ticket", "bike", "scooter",
-          "transit", "commute", "auto", "rickshaw", "ferry",
-          "bahn", "ubahn", "u-bahn", "sbahn", "s-bahn", "straßenbahn", "strassenbahn", "zug",
-          "fahrkarte", "deutschlandticket", "benzin", "tanken", "tankstelle", "parken", "parkhaus",
-          "maut", "flug", "fahrrad", "verkehr"}},
-        {"home", QT_TRANSLATE_NOOP("Backend", "Home"), "blue",
-         {"rent", "mortgage", "electric", "electricity", "power", "water", "internet", "wifi",
-          "fiber", "phone", "mobile", "utility", "utilities", "repair", "cleaning", "laundry",
-          "furniture", "bill", "bills", "heating", "home",
-          "miete", "strom", "wasser", "heizung", "wlan", "telefon", "handy", "mobilfunk",
-          "reparatur", "reinigung", "wäscherei", "möbel", "rechnung", "rundfunk", "wohnen"}},
-        {"shopping", QT_TRANSLATE_NOOP("Backend", "Shop"), "magenta",
-         {"amazon", "flipkart", "clothes", "shirt", "shoes", "jacket", "electronics", "gadget",
-          "gift", "order", "store", "shop", "shopping", "hardware", "bag", "watch", "gear",
-          "kleidung", "hemd", "schuhe", "jacke", "elektronik", "geschenk", "bestellung",
-          "laden", "einkauf", "baumarkt", "tasche", "uhr"}},
-        {"health", QT_TRANSLATE_NOOP("Backend", "Health"), "orange",
-         {"pharmacy", "medicine", "meds", "doctor", "clinic", "dentist", "gym", "fitness",
-          "health", "hospital", "vitamin", "vitamins", "therapy", "checkup", "protein",
-          "apotheke", "medizin", "medikamente", "arzt", "zahnarzt", "klinik", "krankenhaus",
-          "fitnessstudio", "gesundheit", "vitamine", "therapie"}},
-        {"leisure", QT_TRANSLATE_NOOP("Backend", "Leisure"), "yellow",
-         {"movie", "cinema", "game", "steam", "book", "books", "spotify", "netflix", "music",
-          "concert", "trip", "hotel", "hobby", "club", "museum", "show", "streaming", "fun",
-          "kino", "spiel", "spiele", "buch", "bücher", "musik", "konzert", "reise", "urlaub",
-          "ausflug", "theater", "freizeit"}},
-        {"other", QT_TRANSLATE_NOOP("Backend", "Other"), "accent", {}}
-    };
-    return catalog;
+QString normalizeAliasSlug(const QString &s) {
+    QString out = s.trimmed().toLower();
+    out.replace(' ', '-');
+    return out;
+}
+
+QString builtInAliasForToken(const QString &token) {
+    const QString t = token.trimmed().toLower();
+    if (t == "food" || t == "drink" || t == "drinks" || t == "groceries" || t == "eat" ||
+        t == "essen" || t == "lebensmittel" || t == "nahrung" || t == "trinken")
+        return "food";
+    if (t == "transport" || t == "transit" || t == "travel" || t == "commute" || t == "car" ||
+        t == "verkehr" || t == "fahrt" || t == "bahn" || t == "öpnv" || t == "auto")
+        return "transport";
+    if (t == "home" || t == "bills" || t == "bill" || t == "rent" || t == "utilities" ||
+        t == "wohnen" || t == "miete" || t == "zuhause" || t == "nebenkosten" || t == "rechnung")
+        return "home";
+    if (t == "shopping" || t == "shop" || t == "gear" || t == "einkauf" || t == "einkaufen")
+        return "shopping";
+    if (t == "health" || t == "med" || t == "medical" || t == "gym" ||
+        t == "gesundheit" || t == "apotheke" || t == "arzt" || t == "medizin")
+        return "health";
+    if (t == "leisure" || t == "fun" || t == "entertainment" || t == "media" ||
+        t == "freizeit" || t == "spaß" || t == "spass" || t == "kultur" || t == "urlaub")
+        return "leisure";
+    return {};
 }
 
 // Recursive-descent arithmetic evaluator supporting +, -, *, /, parentheses,
@@ -184,7 +174,6 @@ private:
         const int dots = num.count('.');
         const int commas = num.count(',');
         if (dots > 0 && commas > 0) {
-            // Treat commas as grouping separators when both appear (e.g. 1,250.50).
             if (num.lastIndexOf('.') > num.lastIndexOf(',')) {
                 num.remove(',');
             } else {
@@ -192,7 +181,6 @@ private:
                 num.replace(',', '.');
             }
         } else if (commas == 1 && dots == 0) {
-            // Single comma with <=2 trailing digits is decimal (e.g. 12,50), 3 trailing digits is thousands.
             const int after = num.size() - num.indexOf(',') - 1;
             if (after == 3)
                 num.remove(',');
@@ -305,7 +293,9 @@ QStringList parseCsvLine(const QString &line) {
 Backend::Backend(const QString &dataFilePath, std::unique_ptr<FilePicker> filePicker, QObject *parent)
     : QObject(parent),
       m_dataFilePath(dataFilePath.isEmpty() ? defaultDataFilePath() : dataFilePath),
-      m_filePicker(std::move(filePicker)) {
+      m_filePicker(std::move(filePicker)),
+      m_tags(defaultTags()) {
+    Q_UNUSED(kDefaultTagLabels);
     loadFromDisk();
     rebuildDerived();
 }
@@ -314,6 +304,17 @@ Backend::~Backend() = default;
 
 QString Backend::defaultDataFilePath() {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/tally/expenses.json";
+}
+
+QVector<TagDef> Backend::defaultTags() {
+    return {
+        {"food", "Food", "green", false},
+        {"transport", "Transit", "cyan", false},
+        {"home", "Home", "blue", false},
+        {"shopping", "Shop", "magenta", false},
+        {"health", "Health", "orange", false},
+        {"leisure", "Leisure", "yellow", false}
+    };
 }
 
 QString Backend::selectedDateLabel() const {
@@ -479,32 +480,47 @@ int Backend::remainingMonthDays() const {
     return m_selectedDate.daysInMonth();
 }
 
+QString Backend::tagDisplayName(const TagDef &tag) const {
+    if (tag.customName)
+        return tag.name;
+    return tr(tag.name.toUtf8().constData());
+}
+
 QVariantList Backend::categories() const {
     QVariantList list;
-    for (const auto &meta : categoryCatalog()) {
+    for (const auto &tag : m_tags) {
         QVariantMap item;
-        item["id"] = QString::fromLatin1(meta.id);
-        item["label"] = tr(meta.label);
-        item["colorKey"] = QString::fromLatin1(meta.colorKey);
+        item["id"] = tag.id;
+        item["label"] = tagDisplayName(tag);
+        item["colorKey"] = tag.colorKey;
+        item["customName"] = tag.customName;
         list.append(item);
     }
     return list;
 }
 
+QStringList Backend::tagColors() const {
+    return {"green", "cyan", "blue", "magenta", "orange", "yellow", "red", "accent"};
+}
+
 QString Backend::categoryLabel(const QString &categoryId) const {
-    for (const auto &meta : categoryCatalog()) {
-        if (categoryId == QLatin1String(meta.id))
-            return tr(meta.label);
+    if (categoryId.isEmpty())
+        return tr("Untagged");
+    for (const auto &tag : m_tags) {
+        if (tag.id == categoryId)
+            return tagDisplayName(tag);
     }
-    return tr("Other");
+    return tr("Untagged");
 }
 
 QString Backend::categoryColorKey(const QString &categoryId) const {
-    for (const auto &meta : categoryCatalog()) {
-        if (categoryId == QLatin1String(meta.id))
-            return QString::fromLatin1(meta.colorKey);
+    if (categoryId.isEmpty())
+        return "muted";
+    for (const auto &tag : m_tags) {
+        if (tag.id == categoryId)
+            return tag.colorKey;
     }
-    return "accent";
+    return "muted";
 }
 
 QString Backend::formatNumber(qint64 cents) const {
@@ -529,41 +545,36 @@ QString Backend::formatAmount(qint64 cents) const {
     return negative ? ("-" + joined) : joined;
 }
 
-QString Backend::normalizeCategory(const QString &token) {
-    const QString t = token.trimmed().toLower();
-    if (t == "food" || t == "drink" || t == "drinks" || t == "groceries" || t == "eat" ||
-        t == "essen" || t == "lebensmittel" || t == "nahrung" || t == "trinken")
-        return "food";
-    if (t == "transport" || t == "transit" || t == "travel" || t == "commute" || t == "car" ||
-        t == "verkehr" || t == "fahrt" || t == "bahn" || t == "öpnv" || t == "auto")
-        return "transport";
-    if (t == "home" || t == "bills" || t == "bill" || t == "rent" || t == "utilities" ||
-        t == "wohnen" || t == "miete" || t == "zuhause" || t == "nebenkosten" || t == "rechnung")
-        return "home";
-    if (t == "shopping" || t == "shop" || t == "gear" || t == "einkauf" || t == "einkaufen")
-        return "shopping";
-    if (t == "health" || t == "med" || t == "medical" || t == "gym" ||
-        t == "gesundheit" || t == "apotheke" || t == "arzt" || t == "medizin")
-        return "health";
-    if (t == "leisure" || t == "fun" || t == "entertainment" || t == "media" ||
-        t == "freizeit" || t == "spaß" || t == "spass" || t == "kultur" || t == "urlaub")
-        return "leisure";
-    if (t == "other" || t == "misc" || t == "sonstiges" || t == "sonstige" || t == "anderes")
-        return "other";
+QString Backend::resolveTagInList(const QString &token, const QVector<TagDef> &tags) {
+    const QString clean = token.trimmed();
+    if (clean.isEmpty())
+        return {};
+
+    const QString slug = normalizeAliasSlug(clean);
+    for (const auto &tag : tags) {
+        if (tag.id.compare(clean, Qt::CaseInsensitive) == 0)
+            return tag.id;
+        if (tag.name.compare(clean, Qt::CaseInsensitive) == 0 || normalizeAliasSlug(tag.name) == slug)
+            return tag.id;
+        const QString translated = QCoreApplication::translate("Backend", tag.name.toUtf8().constData());
+        if (!translated.isEmpty() &&
+            (translated.compare(clean, Qt::CaseInsensitive) == 0 || normalizeAliasSlug(translated) == slug))
+            return tag.id;
+    }
+
+    // Match built-in aliases only if the corresponding tag ID still exists in tags.
+    const QString alias = builtInAliasForToken(clean);
+    if (!alias.isEmpty()) {
+        for (const auto &tag : tags) {
+            if (tag.id == alias)
+                return tag.id;
+        }
+    }
     return {};
 }
 
-QString Backend::detectCategoryFromText(const QString &text) {
-    const QString lower = text.toLower();
-    static const QRegularExpression wordSplit(R"re([^\p{L}\p{N}-]+)re", QRegularExpression::UseUnicodePropertiesOption);
-    const QStringList words = lower.split(wordSplit, Qt::SkipEmptyParts);
-    for (const auto &meta : categoryCatalog()) {
-        for (const QString &kw : meta.keywords) {
-            if (words.contains(kw) || lower.contains(kw))
-                return QString::fromLatin1(meta.id);
-        }
-    }
-    return "other";
+QString Backend::resolveTag(const QString &token) const {
+    return resolveTagInList(token, m_tags);
 }
 
 bool Backend::evaluateAmountExpression(const QString &expr, qint64 *centsOut) {
@@ -583,7 +594,8 @@ bool Backend::evaluateAmountExpression(const QString &expr, qint64 *centsOut) {
 }
 
 ParsedExpenseInput Backend::parseInput(const QString &raw, const QDate &defaultDate,
-                                       const QString &forcedCategory) {
+                                       const QString &forcedCategory,
+                                       const QVector<TagDef> &tags) {
     ParsedExpenseInput result;
     result.date = defaultDate.isValid() ? defaultDate : QDate::currentDate();
 
@@ -593,15 +605,15 @@ ParsedExpenseInput Backend::parseInput(const QString &raw, const QDate &defaultD
         return result;
     }
 
-    // Extract explicit #category and @date tokens anywhere in the string.
+    // Extract explicit #tag and @date tokens anywhere in the string.
     QString explicitCategory;
     const QStringList rawTokens = working.split(QRegularExpression(R"re(\s+)re"), Qt::SkipEmptyParts);
     QStringList tokens;
     for (const QString &tok : rawTokens) {
         if (tok.startsWith('#') && tok.size() > 1) {
-            const QString cat = normalizeCategory(tok.mid(1));
-            if (!cat.isEmpty()) {
-                explicitCategory = cat;
+            const QString tagId = resolveTagInList(tok.mid(1), tags);
+            if (!tagId.isEmpty()) {
+                explicitCategory = tagId;
                 result.categoryExplicit = true;
                 continue;
             }
@@ -629,8 +641,6 @@ ParsedExpenseInput Backend::parseInput(const QString &raw, const QDate &defaultD
         result.cents = wholeCents;
         result.note.clear();
     } else {
-        // Test leading expression slice and trailing expression slice so "12.50 + 3.50 coffee"
-        // and "coffee (12.50 + 3.50)" both parse cleanly.
         auto isMathToken = [](const QString &tok) {
             static const QRegularExpression mathRe(R"re(^[0-9.,+*/()$€£¥₹₩-]+$)re");
             return mathRe.match(tok).hasMatch();
@@ -690,30 +700,35 @@ ParsedExpenseInput Backend::parseInput(const QString &raw, const QDate &defaultD
         }
     }
 
+    // Manual sorting only: never auto-guess from keywords.
     if (!explicitCategory.isEmpty()) {
         result.category = explicitCategory;
     } else if (!forcedCategory.isEmpty() && forcedCategory != "auto") {
-        const QString norm = normalizeCategory(forcedCategory);
-        result.category = norm.isEmpty() ? "other" : norm;
-    } else if (!result.note.isEmpty()) {
-        result.category = detectCategoryFromText(result.note);
+        result.category = resolveTagInList(forcedCategory, tags);
     } else {
-        result.category = "other";
+        result.category.clear();
     }
 
     return result;
 }
 
+ParsedExpenseInput Backend::parseQuickInput(const QString &raw, const QDate &defaultDate,
+                                            const QString &forcedCategory) const {
+    return parseInput(raw, defaultDate, forcedCategory, m_tags);
+}
+
 QVariantMap Backend::previewInput(const QString &text, const QString &forcedCategory) const {
-    const ParsedExpenseInput parsed = parseInput(text, m_selectedDate, forcedCategory);
+    const ParsedExpenseInput parsed = parseQuickInput(text, m_selectedDate, forcedCategory);
     QVariantMap out;
     out["valid"] = parsed.valid;
     out["cents"] = parsed.cents;
     out["formattedAmount"] = parsed.valid ? formatAmount(parsed.cents) : QString();
     out["note"] = parsed.note;
-    out["fallbackNote"] = parsed.note.isEmpty() ? categoryLabel(parsed.category) : parsed.note;
+    out["fallbackNote"] = parsed.note.isEmpty()
+                              ? (parsed.category.isEmpty() ? tr("Expense") : categoryLabel(parsed.category))
+                              : parsed.note;
     out["category"] = parsed.category;
-    out["categoryLabel"] = categoryLabel(parsed.category);
+    out["categoryLabel"] = parsed.category.isEmpty() ? QString() : categoryLabel(parsed.category);
     out["dateIso"] = parsed.date.toString(Qt::ISODate);
     out["dateExplicit"] = parsed.dateExplicit;
     out["error"] = parsed.error;
@@ -721,12 +736,14 @@ QVariantMap Backend::previewInput(const QString &text, const QString &forcedCate
 }
 
 bool Backend::addQuickExpense(const QString &text, const QString &forcedCategory) {
-    const ParsedExpenseInput parsed = parseInput(text, m_selectedDate, forcedCategory);
+    const ParsedExpenseInput parsed = parseQuickInput(text, m_selectedDate, forcedCategory);
     if (!parsed.valid) {
         setStatus(parsed.error, true);
         return false;
     }
-    const QString finalNote = parsed.note.isEmpty() ? categoryLabel(parsed.category) : parsed.note;
+    const QString finalNote = parsed.note.isEmpty()
+                                  ? (parsed.category.isEmpty() ? tr("Expense") : categoryLabel(parsed.category))
+                                  : parsed.note;
     return addExpense(parsed.cents, finalNote, parsed.category, parsed.date.toString(Qt::ISODate));
 }
 
@@ -741,9 +758,10 @@ bool Backend::addExpense(qint64 cents, const QString &note, const QString &categ
         return false;
     }
 
-    const QString normCat = normalizeCategory(category);
-    const QString finalCat = normCat.isEmpty() ? "other" : normCat;
-    const QString cleanNote = note.trimmed().isEmpty() ? categoryLabel(finalCat) : note.trimmed();
+    const QString finalCat = category.trimmed().isEmpty() ? QString() : resolveTag(category);
+    const QString cleanNote = note.trimmed().isEmpty()
+                                  ? (finalCat.isEmpty() ? tr("Expense") : categoryLabel(finalCat))
+                                  : note.trimmed();
 
     Expense item;
     item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
@@ -777,10 +795,12 @@ bool Backend::updateExpense(const QString &id, qint64 cents, const QString &note
                 setStatus(tr("Invalid date"), true);
                 return false;
             }
-            const QString normCat = normalizeCategory(category);
+            const QString finalCat = category.trimmed().isEmpty() ? QString() : resolveTag(category);
             e.cents = cents;
-            e.category = normCat.isEmpty() ? "other" : normCat;
-            e.note = note.trimmed().isEmpty() ? categoryLabel(e.category) : note.trimmed();
+            e.category = finalCat;
+            e.note = note.trimmed().isEmpty()
+                         ? (finalCat.isEmpty() ? tr("Expense") : categoryLabel(finalCat))
+                         : note.trimmed();
             e.date = date;
             finalNote = e.note;
             found = true;
@@ -825,6 +845,120 @@ bool Backend::deleteExpense(const QString &id) {
 
     pushMutation(tr("Delete %1").arg(removedNote), std::move(next));
     setStatus(tr("Deleted %1 (%2) — Ctrl+Z to undo").arg(removedNote, formatAmount(removedCents)), false);
+    return true;
+}
+
+bool Backend::addTag(const QString &name, const QString &colorKey) {
+    const QString cleanName = name.trimmed().left(28);
+    if (cleanName.isEmpty()) {
+        setStatus(tr("Tag name cannot be empty"), true);
+        return false;
+    }
+    for (const auto &t : m_tags) {
+        if (tagDisplayName(t).compare(cleanName, Qt::CaseInsensitive) == 0 ||
+            t.name.compare(cleanName, Qt::CaseInsensitive) == 0) {
+            setStatus(tr("Tag \"%1\" already exists").arg(cleanName), true);
+            return false;
+        }
+    }
+
+    QString baseId = cleanName.toLower().replace(QRegularExpression(R"re([^a-z0-9]+)re"), "-");
+    baseId.remove(QRegularExpression(R"re(^-+|-+$)re"));
+    if (baseId.isEmpty())
+        baseId = "tag";
+
+    QString uniqueId = baseId;
+    int suffix = 2;
+    auto idExists = [&](const QString &cand) {
+        for (const auto &t : m_tags)
+            if (t.id == cand)
+                return true;
+        return false;
+    };
+    while (idExists(uniqueId))
+        uniqueId = QString("%1-%2").arg(baseId).arg(suffix++);
+
+    const QString safeColor = tagColors().contains(colorKey) ? colorKey : QString("accent");
+    m_tags.append(TagDef{uniqueId, cleanName, safeColor, true});
+    m_tagsCustomized = true;
+
+    QString err;
+    if (!saveToDisk(&err))
+        setStatus(err, true);
+    else
+        setStatus(tr("Added tag %1").arg(cleanName), false);
+    rebuildDerived();
+    emit stateChanged();
+    return true;
+}
+
+bool Backend::updateTag(const QString &id, const QString &name, const QString &colorKey) {
+    const QString cleanName = name.trimmed().left(28);
+    if (cleanName.isEmpty()) {
+        setStatus(tr("Tag name cannot be empty"), true);
+        return false;
+    }
+
+    int targetIdx = -1;
+    for (int i = 0; i < m_tags.size(); ++i) {
+        if (m_tags.at(i).id == id) {
+            targetIdx = i;
+        } else if (tagDisplayName(m_tags.at(i)).compare(cleanName, Qt::CaseInsensitive) == 0 ||
+                   m_tags.at(i).name.compare(cleanName, Qt::CaseInsensitive) == 0) {
+            setStatus(tr("Tag \"%1\" already exists").arg(cleanName), true);
+            return false;
+        }
+    }
+    if (targetIdx < 0)
+        return false;
+
+    TagDef &tag = m_tags[targetIdx];
+    const QString currentShown = tagDisplayName(tag);
+    if (cleanName != currentShown) {
+        tag.name = cleanName;
+        tag.customName = true;
+    }
+    if (tagColors().contains(colorKey))
+        tag.colorKey = colorKey;
+    m_tagsCustomized = true;
+
+    QString err;
+    if (!saveToDisk(&err))
+        setStatus(err, true);
+    else
+        setStatus(tr("Updated tag %1").arg(cleanName), false);
+    rebuildDerived();
+    emit stateChanged();
+    return true;
+}
+
+bool Backend::deleteTag(const QString &id) {
+    int idx = -1;
+    QString removedName;
+    for (int i = 0; i < m_tags.size(); ++i) {
+        if (m_tags.at(i).id == id) {
+            idx = i;
+            removedName = tagDisplayName(m_tags.at(i));
+            break;
+        }
+    }
+    if (idx < 0)
+        return false;
+
+    m_tags.removeAt(idx);
+    m_tagsCustomized = true;
+    for (auto &e : m_expenses) {
+        if (e.category == id)
+            e.category.clear();
+    }
+
+    QString err;
+    if (!saveToDisk(&err))
+        setStatus(err, true);
+    else
+        setStatus(tr("Removed tag %1").arg(removedName), false);
+    rebuildDerived();
+    emit stateChanged();
     return true;
 }
 
@@ -1017,8 +1151,8 @@ QString Backend::exportCsvString(const QString &scope) const {
     for (const auto &e : items) {
         const QString amountStr = QString::number(static_cast<double>(e.cents) / 100.0, 'f', m_currencyDecimals);
         csv += QString("%1,%2,%3,%4,%5\n")
-                   .arg(e.date.toString(Qt::ISODate), e.category, amountStr, csvEscape(m_currencySymbol),
-                        csvEscape(e.note));
+                   .arg(e.date.toString(Qt::ISODate), csvEscape(e.category), amountStr,
+                        csvEscape(m_currencySymbol), csvEscape(e.note));
     }
     return csv;
 }
@@ -1064,11 +1198,10 @@ int Backend::importFromFile(const QString &filePath, QString *errorOut) {
             e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
             e.date = date;
             e.cents = cents;
-            const QString cat = normalizeCategory(o.value("category").toString());
-            e.category = cat.isEmpty() ? "other" : cat;
+            e.category = resolveTag(o.value("category").toString());
             e.note = o.value("note").toString().trimmed();
             if (e.note.isEmpty())
-                e.note = categoryLabel(e.category);
+                e.note = e.category.isEmpty() ? tr("Expense") : categoryLabel(e.category);
             e.createdAt = o.value("createdAt").toInteger(QDateTime::currentMSecsSinceEpoch());
             imported.append(e);
         }
@@ -1092,11 +1225,10 @@ int Backend::importFromFile(const QString &filePath, QString *errorOut) {
             e.date = date;
             e.cents = cents;
             const QString rawCat = hasCat ? cols.at(1) : QString();
-            const QString cat = normalizeCategory(rawCat);
+            e.category = resolveTag(rawCat);
             e.note = (hasCat ? cols.at(4) : cols.at(2)).trimmed();
-            e.category = cat.isEmpty() ? detectCategoryFromText(e.note) : cat;
             if (e.note.isEmpty())
-                e.note = categoryLabel(e.category);
+                e.note = e.category.isEmpty() ? tr("Expense") : categoryLabel(e.category);
             e.createdAt = QDateTime::currentMSecsSinceEpoch() + i;
             imported.append(e);
         }
@@ -1207,6 +1339,22 @@ bool Backend::loadFromDisk() {
         const QString lang = settings.value("language").toString();
         if (lang == "en" || lang == "de")
             m_appLanguage = lang;
+
+        if (settings.contains("tags") && settings.value("tags").isArray()) {
+            m_tagsCustomized = true;
+            m_tags.clear();
+            const QJsonArray tagArr = settings.value("tags").toArray();
+            for (const auto &tv : tagArr) {
+                const QJsonObject to = tv.toObject();
+                const QString id = to.value("id").toString().trimmed();
+                const QString name = to.value("name").toString().trimmed();
+                if (id.isEmpty() || name.isEmpty())
+                    continue;
+                const QString ck = to.value("colorKey").toString("accent");
+                const bool custom = to.value("customName").toBool(true);
+                m_tags.append(TagDef{id, name, tagColors().contains(ck) ? ck : QString("accent"), custom});
+            }
+        }
     }
 
     m_expenses.clear();
@@ -1224,8 +1372,7 @@ bool Backend::loadFromDisk() {
         e.date = date;
         e.cents = cents;
         e.note = o.value("note").toString();
-        const QString cat = normalizeCategory(o.value("category").toString());
-        e.category = cat.isEmpty() ? "other" : cat;
+        e.category = resolveTag(o.value("category").toString());
         e.createdAt = o.value("createdAt").toInteger(0);
         m_expenses.append(e);
     }
@@ -1247,6 +1394,19 @@ bool Backend::saveToDisk(QString *errorOut) {
     settings["weekStartsSunday"] = m_weekStartsSunday;
     if (!m_appLanguage.isEmpty())
         settings["language"] = m_appLanguage;
+
+    if (m_tagsCustomized) {
+        QJsonArray tagArr;
+        for (const auto &t : m_tags) {
+            QJsonObject to;
+            to["id"] = t.id;
+            to["name"] = t.name;
+            to["colorKey"] = t.colorKey;
+            to["customName"] = t.customName;
+            tagArr.append(to);
+        }
+        settings["tags"] = tagArr;
+    }
 
     QJsonArray arr;
     for (const auto &e : m_expenses) {
@@ -1318,7 +1478,6 @@ void Backend::rebuildDerived() {
     const QDate mStart(m_selectedDate.year(), m_selectedDate.month(), 1);
     const QDate mEnd(m_selectedDate.year(), m_selectedDate.month(), m_selectedDate.daysInMonth());
 
-    // Precompute per-day sums and counts for fast lookups.
     QHash<QDate, qint64> daySums;
     QHash<QDate, int> dayCounts;
     for (const auto &e : m_expenses) {
@@ -1341,7 +1500,7 @@ void Backend::rebuildDerived() {
         if (!query.isEmpty()) {
             const QString catLabel = categoryLabel(e.category).toLower();
             const QString amt = formatAmount(e.cents).toLower();
-            if (!e.note.toLower().contains(query) && !e.category.contains(query) &&
+            if (!e.note.toLower().contains(query) && !e.category.toLower().contains(query) &&
                 !catLabel.contains(query) && !amt.contains(query))
                 continue;
         }
@@ -1372,7 +1531,7 @@ void Backend::rebuildDerived() {
         row["editNumber"] = formatEditableNumber(e.cents);
         row["note"] = e.note;
         row["category"] = e.category;
-        row["categoryLabel"] = categoryLabel(e.category);
+        row["categoryLabel"] = e.category.isEmpty() ? QString() : categoryLabel(e.category);
         row["colorKey"] = categoryColorKey(e.category);
         m_filteredExpenses.append(row);
         prevDate = e.date;
@@ -1425,7 +1584,7 @@ void Backend::rebuildDerived() {
         m_monthCalendarCells.append(cell);
     }
 
-    // 4. Category breakdown for m_breakdownScope.
+    // 4. Tag breakdown for m_breakdownScope.
     QDate bStart = mStart, bEnd = mEnd;
     if (m_breakdownScope == "day") {
         bStart = m_selectedDate;
@@ -1455,6 +1614,8 @@ void Backend::rebuildDerived() {
     for (auto it = catSums.begin(); it != catSums.end(); ++it)
         catRows.append({it.key(), it.value(), catCounts.value(it.key())});
     std::sort(catRows.begin(), catRows.end(), [](const CatRow &a, const CatRow &b) {
+        if (a.id.isEmpty() != b.id.isEmpty())
+            return !a.id.isEmpty(); // Show named tags before Untagged on ties
         return a.cents > b.cents;
     });
 

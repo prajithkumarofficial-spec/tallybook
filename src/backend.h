@@ -5,6 +5,7 @@
 #include <QDate>
 #include <QObject>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
@@ -15,15 +16,22 @@ struct Expense {
     QDate date;
     qint64 cents = 0;
     QString note;
-    QString category = "other";
+    QString category; // Tag ID, or empty when untagged
     qint64 createdAt = 0;
+};
+
+struct TagDef {
+    QString id;
+    QString name;
+    QString colorKey = "accent";
+    bool customName = false;
 };
 
 struct ParsedExpenseInput {
     bool valid = false;
     qint64 cents = 0;
     QString note;
-    QString category = "other";
+    QString category;
     bool categoryExplicit = false;
     QDate date;
     bool dateExplicit = false;
@@ -66,7 +74,8 @@ class Backend : public QObject {
     Q_PROPERTY(qint64 filteredSumCents READ filteredSumCents NOTIFY stateChanged)
     Q_PROPERTY(int filteredCount READ filteredCount NOTIFY stateChanged)
 
-    Q_PROPERTY(QVariantList categories READ categories CONSTANT)
+    Q_PROPERTY(QVariantList categories READ categories NOTIFY stateChanged)
+    Q_PROPERTY(QStringList tagColors READ tagColors CONSTANT)
     Q_PROPERTY(QVariantList expenses READ expenses NOTIFY stateChanged)
     Q_PROPERTY(QVariantList weekDailySeries READ weekDailySeries NOTIFY stateChanged)
     Q_PROPERTY(QVariantList monthCalendarCells READ monthCalendarCells NOTIFY stateChanged)
@@ -75,6 +84,7 @@ class Backend : public QObject {
 
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY stateChanged)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY stateChanged)
+    QString undoLabel() const;
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY stateChanged)
     Q_PROPERTY(QString redoLabel READ redoLabel NOTIFY stateChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusChanged)
@@ -86,6 +96,7 @@ public:
     ~Backend() override;
 
     static QString defaultDataFilePath();
+    static QVector<TagDef> defaultTags();
 
     QString selectedDateIso() const { return m_selectedDate.toString(Qt::ISODate); }
     QString selectedDateLabel() const;
@@ -126,6 +137,7 @@ public:
     int filteredCount() const { return m_filteredExpenses.size(); }
 
     QVariantList categories() const;
+    QStringList tagColors() const;
     QVariantList expenses() const { return m_filteredExpenses; }
     QVariantList weekDailySeries() const { return m_weekDailySeries; }
     QVariantList monthCalendarCells() const { return m_monthCalendarCells; }
@@ -134,7 +146,6 @@ public:
 
     bool canUndo() const { return m_undoIndex > 0; }
     bool canRedo() const { return m_undoIndex < m_history.size(); }
-    QString undoLabel() const;
     QString redoLabel() const;
     QString statusMessage() const { return m_statusMessage; }
     bool statusIsError() const { return m_statusIsError; }
@@ -144,15 +155,19 @@ public:
     Q_INVOKABLE QString formatEditableNumber(qint64 cents) const;
     Q_INVOKABLE QString categoryLabel(const QString &categoryId) const;
     Q_INVOKABLE QString categoryColorKey(const QString &categoryId) const;
-    Q_INVOKABLE QVariantMap previewInput(const QString &text, const QString &forcedCategory = "auto") const;
-    Q_INVOKABLE bool addQuickExpense(const QString &text, const QString &forcedCategory = "auto");
-    Q_INVOKABLE bool addExpense(qint64 cents, const QString &note, const QString &category,
+    Q_INVOKABLE QVariantMap previewInput(const QString &text, const QString &forcedCategory = {}) const;
+    Q_INVOKABLE bool addQuickExpense(const QString &text, const QString &forcedCategory = {});
+    Q_INVOKABLE bool addExpense(qint64 cents, const QString &note, const QString &category = {},
                                 const QString &dateIso = {});
     Q_INVOKABLE bool updateExpense(const QString &id, qint64 cents, const QString &note,
                                    const QString &category, const QString &dateIso = {});
     Q_INVOKABLE bool deleteExpense(const QString &id);
     Q_INVOKABLE bool parseAndUpdateExpense(const QString &id, const QString &amountExpr, const QString &note,
                                            const QString &category, const QString &dateIso);
+
+    Q_INVOKABLE bool addTag(const QString &name, const QString &colorKey = "accent");
+    Q_INVOKABLE bool updateTag(const QString &id, const QString &name, const QString &colorKey);
+    Q_INVOKABLE bool deleteTag(const QString &id);
 
     Q_INVOKABLE void selectDate(const QString &dateIso);
     Q_INVOKABLE void selectToday();
@@ -177,14 +192,19 @@ public:
     QVariantMap summaryForDate(const QDate &date) const;
     QVariantList listForScope(const QString &scope, const QDate &anchorDate) const;
 
+    ParsedExpenseInput parseQuickInput(const QString &raw, const QDate &defaultDate,
+                                       const QString &forcedCategory = {}) const;
+    QString resolveTag(const QString &token) const;
+
     static ParsedExpenseInput parseInput(const QString &raw, const QDate &defaultDate,
-                                         const QString &forcedCategory = "auto");
+                                         const QString &forcedCategory = {},
+                                         const QVector<TagDef> &tags = defaultTags());
     static bool evaluateAmountExpression(const QString &expr, qint64 *centsOut);
-    static QString normalizeCategory(const QString &token);
-    static QString detectCategoryFromText(const QString &text);
+    static QString resolveTagInList(const QString &token, const QVector<TagDef> &tags);
 
     QString dataFilePath() const { return m_dataFilePath; }
     const QVector<Expense> &rawExpenses() const { return m_expenses; }
+    const QVector<TagDef> &tags() const { return m_tags; }
 
 signals:
     void stateChanged();
@@ -202,6 +222,7 @@ private:
     QDate weekEndFor(const QDate &date) const;
     qint64 sumRange(const QDate &from, const QDate &to, int *countOut = nullptr) const;
     QString formatDayGroupHeader(const QDate &date) const;
+    QString tagDisplayName(const TagDef &tag) const;
 
     bool loadFromDisk();
     bool saveToDisk(QString *errorOut = nullptr);
@@ -212,6 +233,8 @@ private:
     QString m_dataFilePath;
     std::unique_ptr<FilePicker> m_filePicker;
 
+    QVector<TagDef> m_tags;
+    bool m_tagsCustomized = false;
     QVector<Expense> m_expenses;
     QVector<HistoryEntry> m_history;
     int m_undoIndex = 0;

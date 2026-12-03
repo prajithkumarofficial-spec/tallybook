@@ -6,7 +6,8 @@ A native Omarchy desktop expense tracker built with C++ and Qt Quick. Log daily 
 
 ## Features
 
-- **Instant Quick-Entry Dock**: Type `14.50 coffee`, `coffee 14.50`, `45/3 dinner #food @yesterday`, or `(24 + 6) * 1.1 team lunch` with live parsed preview chips before you hit `Enter`.
+- **Instant Quick-Entry Dock**: Start typing `14.50 coffee`, `coffee 14.50`, `45/3 dinner #food @yesterday`, or `(24 + 6) * 1.1 team lunch` with live parsed preview chips before you hit `Enter`.
+- **Manual Sorting & Custom Tags**: No automatic guessing—pick any tag manually (`Food`, `Transit`, `Home`, `Shop`, `Health`, `Leisure`) or leave entries untagged, and click **+ Custom** at the end of the tag strip (or open the **Custom Tags** tab in Settings) to add, rename, recolor, or remove tags anytime.
 - **Daily, Weekly & Monthly Sums**: Dedicated hero summary cards for Today/Selected Day, Weekly Expense Sum (with 7-day sparkline & week-over-week comparison), and Monthly Expense Sum (with daily pace projection or optional budget gauge).
 - **Visual Pulse Rail**: Interactive 7-day velocity bar chart, clickable monthly spending heatmap calendar, and proportional category breakdown.
 - **Native Omarchy Integration**: Follows `~/.local/state/omarchy/current/theme/colors.toml` (dark or light mode and semantic category colors) and Hyprland `decoration:rounding` live, switches cleanly between **English** and **German (Deutsch)** inside Settings, uses `xdg-desktop-portal` for CSV export / CSV & JSON import, and saves atomically to `~/.local/share/tally/expenses.json`.

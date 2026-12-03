@@ -18,7 +18,7 @@ ApplicationWindow {
     Material.roundedScale: theme.radius
 
     property bool helpVisible: false
-    property string selectedCategory: "auto"
+    property string selectedCategory: ""
     property int selectedIndex: -1
     property string editingId: ""
 
@@ -39,6 +39,7 @@ ApplicationWindow {
         case "orange": return theme.orange
         case "yellow": return theme.yellow
         case "red": return theme.red
+        case "muted": return theme.muted
         default: return theme.accent
         }
     }
@@ -46,7 +47,7 @@ ApplicationWindow {
     function submitQuickInput() {
         if (backend.addQuickExpense(quickInput.text, selectedCategory)) {
             quickInput.text = ""
-            selectedCategory = "auto"
+            selectedCategory = ""
         }
     }
 
@@ -99,6 +100,18 @@ ApplicationWindow {
                 if (!found)
                     win.editingId = ""
             }
+            if (win.selectedCategory !== "") {
+                let catFound = false
+                const cats = backend.categories
+                for (let i = 0; i < cats.length; ++i) {
+                    if (cats[i].id === win.selectedCategory) {
+                        catFound = true
+                        break
+                    }
+                }
+                if (!catFound)
+                    win.selectedCategory = ""
+            }
         }
         function onStatusChanged() {
             if (backend.statusMessage !== "")
@@ -140,7 +153,7 @@ ApplicationWindow {
             if (win.helpVisible) {
                 win.helpVisible = false
             } else if (settingsDialog.opened) {
-                settingsDialog.visible = false
+                settingsDialog.handleEscape()
             } else if (win.editingId !== "") {
                 win.editingId = ""
             } else if (searchInput.activeFocus) {
@@ -901,6 +914,7 @@ ApplicationWindow {
 
                             Rectangle {
                                 id: catPreviewBadge
+                                visible: win.parsedPreview.category !== ""
                                 readonly property color c: win.resolveColor(backend.categoryColorKey(win.parsedPreview.category))
                                 implicitWidth: catChip.implicitWidth + 14
                                 implicitHeight: 26
@@ -966,34 +980,10 @@ ApplicationWindow {
                         }
                     }
 
-                    // Category pills (wrapping cleanly on narrow widths)
+                    // Manual tag pills + Custom Tags tab trigger (replacing Auto & Other)
                     Flow {
                         Layout.fillWidth: true
                         spacing: 5
-
-                        Rectangle {
-                            readonly property bool active: win.selectedCategory === "auto"
-                            implicitWidth: autoTxt.implicitWidth + 12
-                            implicitHeight: 24
-                            radius: Math.min(4, theme.radius)
-                            color: active ? Qt.alpha(theme.accent, 0.2) : Qt.alpha(theme.foreground, 0.04)
-                            border.width: 1
-                            border.color: active ? theme.accent : Qt.alpha(theme.foreground, 0.09)
-
-                            Text {
-                                id: autoTxt
-                                anchors.centerIn: parent
-                                text: qsTr("Auto")
-                                color: active ? theme.accent : theme.lightForeground
-                                font.pixelSize: 11
-                                font.weight: active ? Font.DemiBold : Font.Normal
-                            }
-                            MouseArea {
-                                anchors.fill: parent
-                                cursorShape: Qt.PointingHandCursor
-                                onClicked: win.selectedCategory = "auto"
-                            }
-                        }
 
                         Repeater {
                             model: backend.categories
@@ -1029,8 +1019,46 @@ ApplicationWindow {
                                 MouseArea {
                                     anchors.fill: parent
                                     cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.selectedCategory = (catPill.active ? "auto" : modelData.id)
+                                    onClicked: win.selectedCategory = (catPill.active ? "" : modelData.id)
                                 }
+                            }
+                        }
+
+                        // Custom tab trigger right where "Other" used to be
+                        Rectangle {
+                            id: customTagsPill
+                            implicitWidth: customRow.implicitWidth + 14
+                            implicitHeight: 24
+                            radius: Math.min(4, theme.radius)
+                            color: customHov.hovered ? Qt.alpha(theme.accent, 0.16) : "transparent"
+                            border.width: 1
+                            border.color: customHov.hovered ? theme.accent : Qt.alpha(theme.foreground, 0.18)
+
+                            HoverHandler { id: customHov }
+
+                            RowLayout {
+                                id: customRow
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                Text {
+                                    text: "+"
+                                    color: theme.accent
+                                    font.pixelSize: 12
+                                    font.weight: Font.Bold
+                                }
+                                Text {
+                                    text: qsTr("Custom")
+                                    color: customHov.hovered ? theme.accent : theme.lightForeground
+                                    font.pixelSize: 11
+                                    font.weight: Font.DemiBold
+                                }
+                            }
+
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: settingsDialog.openTags()
                             }
                         }
                     }
@@ -1417,6 +1445,8 @@ ApplicationWindow {
 
         SettingsDialog {
             id: settingsDialog
+            objectName: "settingsDialogObj"
+            colorResolver: win.resolveColor
         }
     }
 }

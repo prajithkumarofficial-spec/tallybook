@@ -134,25 +134,33 @@ Item {
                     }
                 }
 
-                // Category badge
+                // Tag badge (or + Tag prompt for untagged rows)
                 Rectangle {
+                    id: tagBadge
+                    readonly property bool hasTag: rowData.category !== ""
                     implicitWidth: catText.implicitWidth + 14
                     implicitHeight: 22
                     radius: Math.min(4, theme.radius)
-                    color: Qt.alpha(root.catColor, 0.16)
+                    color: tagBadge.hasTag ? Qt.alpha(root.catColor, 0.16) : Qt.alpha(theme.foreground, 0.04)
                     border.width: 1
-                    border.color: Qt.alpha(root.catColor, 0.35)
+                    border.color: tagBadge.hasTag ? Qt.alpha(root.catColor, 0.35) : Qt.alpha(theme.foreground, 0.12)
 
                     Text {
                         id: catText
                         anchors.centerIn: parent
                         text: {
                             void(translator.language)
-                            return rowData.categoryLabel
+                            return tagBadge.hasTag ? rowData.categoryLabel : qsTr("+ Tag")
                         }
-                        color: root.catColor
+                        color: tagBadge.hasTag ? root.catColor : theme.darkForeground
                         font.pixelSize: 11
-                        font.weight: Font.DemiBold
+                        font.weight: tagBadge.hasTag ? Font.DemiBold : Font.Normal
+                    }
+
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.editRequested()
                     }
                 }
 
@@ -313,6 +321,30 @@ Item {
                     Flow {
                         Layout.fillWidth: true
                         spacing: 4
+
+                        Rectangle {
+                            readonly property bool active: root.editCategory === ""
+                            implicitWidth: noneLabel.implicitWidth + 14
+                            implicitHeight: 24
+                            radius: Math.min(4, theme.radius)
+                            color: active ? Qt.alpha(theme.foreground, 0.14) : Qt.alpha(theme.foreground, 0.04)
+                            border.width: 1
+                            border.color: active ? theme.lightForeground : Qt.alpha(theme.foreground, 0.1)
+
+                            Text {
+                                id: noneLabel
+                                anchors.centerIn: parent
+                                text: qsTr("None")
+                                color: active ? theme.foreground : theme.darkForeground
+                                font.pixelSize: 11
+                                font.weight: active ? Font.DemiBold : Font.Normal
+                            }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: root.editCategory = ""
+                            }
+                        }
 
                         Repeater {
                             model: backend.categories

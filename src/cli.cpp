@@ -37,7 +37,7 @@ void printHelp() {
         << "  tally skill install                   Install the agent skill to ~/.agents/skills/tally/\n\n"
         << "Options:\n"
         << "  --date YYYY-MM-DD                     Anchor date (default: today)\n"
-        << "  --category <name>                     Category (food, transport, home, shopping, health, leisure, other)\n"
+        << "  --category <name>                     Tag name or ID (optional; manual sorting)\n"
         << "  --period <day|week|month|all>         Scope for list/export (default: week for list, all for export)\n"
         << "  --json                                Machine-readable JSON output\n"
         << "  -h, --help                            Show this help\n"
@@ -136,12 +136,16 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
             return 1;
         }
         const QString expr = positionals.join(' ');
-        const ParsedExpenseInput parsed = Backend::parseInput(expr, date, category);
+        const QString forced = (category == "auto") ? QString() : category;
+        const ParsedExpenseInput parsed = backend.parseQuickInput(expr, date, forced);
         if (!parsed.valid) {
             printErr(parsed.error, json);
             return 1;
         }
-        const QString finalNote = parsed.note.isEmpty() ? backend.categoryLabel(parsed.category) : parsed.note;
+        const QString finalNote = parsed.note.isEmpty()
+                                      ? (parsed.category.isEmpty() ? QObject::tr("Expense")
+                                                                   : backend.categoryLabel(parsed.category))
+                                      : parsed.note;
         if (!backend.addExpense(parsed.cents, finalNote, parsed.category, parsed.date.toString(Qt::ISODate))) {
             printErr(backend.statusMessage(), json);
             return 1;
@@ -161,8 +165,9 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
             QTextStream(stdout) << QJsonDocument(obj).toJson(QJsonDocument::Compact) << "\n";
         } else {
             QTextStream out(stdout);
+            const QString catShown = parsed.category.isEmpty() ? QString("untagged") : parsed.category;
             out << "Added " << backend.formatAmount(parsed.cents) << " · " << finalNote
-                << " (" << parsed.category << " on " << parsed.date.toString(Qt::ISODate) << ")\n"
+                << " (" << catShown << " on " << parsed.date.toString(Qt::ISODate) << ")\n"
                 << "Day: " << summary.value("daySumFormatted").toString()
                 << " | Week: " << summary.value("weekSumFormatted").toString()
                 << " | Month: " << summary.value("monthSumFormatted").toString() << "\n";
@@ -207,9 +212,10 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
             QTextStream out(stdout);
             for (const auto &v : items) {
                 const QVariantMap m = v.toMap();
+                const QString cat = m.value("category").toString();
                 out << m.value("date").toString() << "  "
                     << m.value("formattedAmount").toString().rightJustified(10) << "  "
-                    << "[" << m.value("category").toString() << "] "
+                    << "[" << (cat.isEmpty() ? QString("untagged") : cat) << "] "
                     << m.value("note").toString() << "\n";
             }
         }
