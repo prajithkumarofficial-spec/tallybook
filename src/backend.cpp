@@ -1,0 +1,1455 @@
+#include "backend.h"
+#include "filepicker.h"
+
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QLocale>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QUuid>
+#include <algorithm>
+#include <cmath>
+
+namespace {
+
+struct CategoryMeta {
+    const char *id;
+    const char *label;
+    const char *colorKey;
+    QStringList keywords;
+};
+
+const QVector<CategoryMeta> &categoryCatalog() {
+    static const QVector<CategoryMeta> catalog = {
+        {"food", QT_TRANSLATE_NOOP("Backend", "Food"), "green",
+         {"coffee", "cafe", "tea", "espresso", "latte", "breakfast", "lunch", "dinner", "food",
+          "grocery", "groceries", "pizza", "burger", "snack", "drink", "beer", "bar", "restaurant",
+          "bakery", "milk", "bread", "fruit", "veg", "meal", "takeout", "delivery", "sushi", "chai"}},
+        {"transport", QT_TRANSLATE_NOOP("Backend", "Transit"), "cyan",
+         {"uber", "lyft", "ola", "taxi", "cab", "bus", "metro", "subway", "train", "rail",
+          "fuel", "gas", "petrol", "diesel", "parking", "toll", "flight", "ticket", "bike", "scooter",
+          "transit", "commute", "auto", "rickshaw", "ferry"}},
+        {"home", QT_TRANSLATE_NOOP("Backend", "Home"), "blue",
+         {"rent", "mortgage", "electric", "electricity", "power", "water", "internet", "wifi",
+          "fiber", "phone", "mobile", "utility", "utilities", "repair", "cleaning", "laundry",
+          "furniture", "bill", "bills", "heating", "home"}},
+        {"shopping", QT_TRANSLATE_NOOP("Backend", "Shop"), "magenta",
+         {"amazon", "flipkart", "clothes", "shirt", "shoes", "jacket", "electronics", "gadget",
+          "gift", "order", "store", "shop", "shopping", "hardware", "bag", "watch", "gear"}},
+        {"health", QT_TRANSLATE_NOOP("Backend", "Health"), "orange",
+         {"pharmacy", "medicine", "meds", "doctor", "clinic", "dentist", "gym", "fitness",
+          "health", "hospital", "vitamin", "vitamins", "therapy", "checkup", "protein"}},
+        {"leisure", QT_TRANSLATE_NOOP("Backend", "Leisure"), "yellow",
+         {"movie", "cinema", "game", "steam", "book", "books", "spotify", "netflix", "music",
+          "concert", "trip", "hotel", "hobby", "club", "museum", "show", "streaming", "fun"}},
+        {"other", QT_TRANSLATE_NOOP("Backend", "Other"), "accent", {}}
+    };
+    return catalog;
+}
+
+// Recursive-descent arithmetic evaluator supporting +, -, *, /, parentheses,
+// optional currency markers, and decimal dots/commas without eval().
+class MathParser {
+public:
+    explicit MathParser(QString input) : m_s(std::move(input)) {}
+
+    bool parse(double *valueOut) {
+        m_pos = 0;
+        if (m_s.isEmpty())
+            return false;
+        double v = 0;
+        if (!parseExpr(&v))
+            return false;
+        skipSpaces();
+        if (m_pos != m_s.size() || !std::isfinite(v))
+            return false;
+        *valueOut = v;
+        return true;
+    }
+
+private:
+    void skipSpaces() {
+        while (m_pos < m_s.size() && m_s.at(m_pos).isSpace())
+            ++m_pos;
+    }
+
+    bool parseExpr(double *out) {
+        if (!parseTerm(out))
+            return false;
+        while (true) {
+            skipSpaces();
+            if (m_pos < m_s.size() && (m_s.at(m_pos) == '+' || m_s.at(m_pos) == '-')) {
+                const QChar op = m_s.at(m_pos++);
+                double rhs = 0;
+                if (!parseTerm(&rhs))
+                    return false;
+                *out = (op == '+') ? (*out + rhs) : (*out - rhs);
+            } else {
+                break;
+            }
+        }
+        return true;
+    }
+
+    bool parseTerm(double *out) {
+        if (!parseFactor(out))
+            return false;
+        while (true) {
+            skipSpaces();
+            if (m_pos < m_s.size() && (m_s.at(m_pos) == '*' || m_s.at(m_pos) == '/')) {
+                const QChar op = m_s.at(m_pos++);
+                double rhs = 0;
+                if (!parseFactor(&rhs))
+                    return false;
+                if (op == '/') {
+                    if (std::abs(rhs) < 1e-9)
+                        return false;
+                    *out /= rhs;
+                } else {
+                    *out *= rhs;
+                }
+            } else {
+                break;
+            }
+        }
+        return true;
+    }
+
+    bool parseFactor(double *out) {
+        skipSpaces();
+        if (m_pos < m_s.size() && m_s.at(m_pos) == '+') {
+            ++m_pos;
+            return parseFactor(out);
+        }
+        if (m_pos < m_s.size() && m_s.at(m_pos) == '-') {
+            ++m_pos;
+            if (!parseFactor(out))
+                return false;
+            *out = -(*out);
+            return true;
+        }
+        if (m_pos < m_s.size() && m_s.at(m_pos) == '(') {
+            ++m_pos;
+            if (!parseExpr(out))
+                return false;
+            skipSpaces();
+            if (m_pos >= m_s.size() || m_s.at(m_pos) != ')')
+                return false;
+            ++m_pos;
+            return true;
+        }
+        return parseNumber(out);
+    }
+
+    bool parseNumber(double *out) {
+        skipSpaces();
+        const int start = m_pos;
+        bool hasDigit = false;
+        while (m_pos < m_s.size()) {
+            const QChar ch = m_s.at(m_pos);
+            if (ch.isDigit()) {
+                hasDigit = true;
+                ++m_pos;
+            } else if (ch == '.' || ch == ',') {
+                ++m_pos;
+            } else {
+                break;
+            }
+        }
+        if (!hasDigit)
+            return false;
+
+        QString num = m_s.mid(start, m_pos - start);
+        const int dots = num.count('.');
+        const int commas = num.count(',');
+        if (dots > 0 && commas > 0) {
+            // Treat commas as grouping separators when both appear (e.g. 1,250.50).
+            if (num.lastIndexOf('.') > num.lastIndexOf(',')) {
+                num.remove(',');
+            } else {
+                num.remove('.');
+                num.replace(',', '.');
+            }
+        } else if (commas == 1 && dots == 0) {
+            // Single comma with <=2 trailing digits is decimal (e.g. 12,50), 3 trailing digits is thousands.
+            const int after = num.size() - num.indexOf(',') - 1;
+            if (after == 3)
+                num.remove(',');
+            else
+                num.replace(',', '.');
+        } else if (commas > 1) {
+            num.remove(',');
+        }
+
+        bool ok = false;
+        const double val = num.toDouble(&ok);
+        if (!ok)
+            return false;
+        *out = val;
+        return true;
+    }
+
+    QString m_s;
+    int m_pos = 0;
+};
+
+QString stripCurrencySymbols(QString s) {
+    static const QRegularExpression prefix(
+        R"re(^[\s$€£¥₹₩]+|\b(USD|EUR|GBP|INR|JPY|CHF|CAD|AUD)\b)re",
+        QRegularExpression::CaseInsensitiveOption);
+    s.remove(prefix);
+    return s.trimmed();
+}
+
+bool looksDecimalOrMath(const QString &token) {
+    return token.contains('.') || token.contains(',') || token.contains('+') || token.contains('-') ||
+           token.contains('*') || token.contains('/') ||
+           token.contains(QRegularExpression(R"re([$€£¥₹₩])re"));
+}
+
+QDate resolveDateTag(const QString &tag, const QDate &anchor) {
+    const QString lower = tag.toLower();
+    if (lower == "today" || lower == "tod")
+        return QDate::currentDate();
+    if (lower == "yesterday" || lower == "yest")
+        return QDate::currentDate().addDays(-1);
+    if (lower == "tomorrow" || lower == "tom")
+        return QDate::currentDate().addDays(1);
+
+    const QDate iso = QDate::fromString(tag, Qt::ISODate);
+    if (iso.isValid())
+        return iso;
+
+    static const QHash<QString, int> weekdays = {
+        {"mon", 1}, {"monday", 1}, {"tue", 2}, {"tuesday", 2}, {"wed", 3}, {"wednesday", 3},
+        {"thu", 4}, {"thursday", 4}, {"fri", 5}, {"friday", 5}, {"sat", 6}, {"saturday", 6},
+        {"sun", 7}, {"sunday", 7}
+    };
+    if (weekdays.contains(lower)) {
+        const int target = weekdays.value(lower);
+        QDate d = anchor;
+        for (int i = 0; i < 7; ++i) {
+            if (d.dayOfWeek() == target)
+                return d;
+            d = d.addDays(-1);
+        }
+    }
+    return {};
+}
+
+QString csvEscape(const QString &value) {
+    QString out = value;
+    out.replace('"', "\"\"");
+    return '"' + out + '"';
+}
+
+QStringList parseCsvLine(const QString &line) {
+    QStringList fields;
+    QString current;
+    bool inQuotes = false;
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar ch = line.at(i);
+        if (inQuotes) {
+            if (ch == '"') {
+                if (i + 1 < line.size() && line.at(i + 1) == '"') {
+                    current.append('"');
+                    ++i;
+                } else {
+                    inQuotes = false;
+                }
+            } else {
+                current.append(ch);
+            }
+        } else {
+            if (ch == '"') {
+                inQuotes = true;
+            } else if (ch == ',') {
+                fields.append(current);
+                current.clear();
+            } else {
+                current.append(ch);
+            }
+        }
+    }
+    fields.append(current);
+    return fields;
+}
+
+} // namespace
+
+Backend::Backend(const QString &dataFilePath, std::unique_ptr<FilePicker> filePicker, QObject *parent)
+    : QObject(parent),
+      m_dataFilePath(dataFilePath.isEmpty() ? defaultDataFilePath() : dataFilePath),
+      m_filePicker(std::move(filePicker)) {
+    loadFromDisk();
+    rebuildDerived();
+}
+
+Backend::~Backend() = default;
+
+QString Backend::defaultDataFilePath() {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/tally/expenses.json";
+}
+
+QString Backend::selectedDateLabel() const {
+    const QDate today = QDate::currentDate();
+    const QLocale loc;
+    const QString formatted = loc.toString(m_selectedDate, QLocale::ShortFormat);
+    if (m_selectedDate == today)
+        return tr("Today · %1").arg(loc.toString(m_selectedDate, "ddd, MMM d"));
+    if (m_selectedDate == today.addDays(-1))
+        return tr("Yesterday · %1").arg(loc.toString(m_selectedDate, "ddd, MMM d"));
+    if (m_selectedDate.year() == today.year())
+        return loc.toString(m_selectedDate, "ddd, MMM d");
+    return formatted;
+}
+
+void Backend::setScope(const QString &scope) {
+    const QStringList allowed = {"day", "week", "month", "all"};
+    if (!allowed.contains(scope) || scope == m_scope)
+        return;
+    m_scope = scope;
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::setBreakdownScope(const QString &scope) {
+    const QStringList allowed = {"day", "week", "month"};
+    if (!allowed.contains(scope) || scope == m_breakdownScope)
+        return;
+    m_breakdownScope = scope;
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::setSearchQuery(const QString &query) {
+    if (query == m_searchQuery)
+        return;
+    m_searchQuery = query;
+    rebuildDerived();
+    emit stateChanged();
+}
+
+QDate Backend::weekStartFor(const QDate &date) const {
+    if (m_weekStartsSunday) {
+        const int offset = date.dayOfWeek() % 7;
+        return date.addDays(-offset);
+    }
+    return date.addDays(-(date.dayOfWeek() - 1));
+}
+
+QDate Backend::weekEndFor(const QDate &date) const {
+    return weekStartFor(date).addDays(6);
+}
+
+qint64 Backend::sumRange(const QDate &from, const QDate &to, int *countOut) const {
+    qint64 sum = 0;
+    int count = 0;
+    for (const auto &e : m_expenses) {
+        if (e.date >= from && e.date <= to) {
+            sum += e.cents;
+            ++count;
+        }
+    }
+    if (countOut)
+        *countOut = count;
+    return sum;
+}
+
+qint64 Backend::todaySumCents() const {
+    const QDate today = QDate::currentDate();
+    return sumRange(today, today);
+}
+
+qint64 Backend::daySumCents() const {
+    return sumRange(m_selectedDate, m_selectedDate);
+}
+
+int Backend::dayCount() const {
+    int count = 0;
+    sumRange(m_selectedDate, m_selectedDate, &count);
+    return count;
+}
+
+qint64 Backend::weekSumCents() const {
+    return sumRange(weekStartFor(m_selectedDate), weekEndFor(m_selectedDate));
+}
+
+int Backend::weekCount() const {
+    int count = 0;
+    sumRange(weekStartFor(m_selectedDate), weekEndFor(m_selectedDate), &count);
+    return count;
+}
+
+qint64 Backend::prevWeekSumCents() const {
+    const QDate start = weekStartFor(m_selectedDate).addDays(-7);
+    return sumRange(start, start.addDays(6));
+}
+
+QString Backend::weekRangeLabel() const {
+    const QDate start = weekStartFor(m_selectedDate);
+    const QDate end = start.addDays(6);
+    const QLocale loc;
+    if (start.month() == end.month())
+        return QString("%1 – %2").arg(loc.toString(start, "MMM d"), loc.toString(end, "d"));
+    return QString("%1 – %2").arg(loc.toString(start, "MMM d"), loc.toString(end, "MMM d"));
+}
+
+qint64 Backend::monthSumCents() const {
+    const QDate start(m_selectedDate.year(), m_selectedDate.month(), 1);
+    const QDate end(m_selectedDate.year(), m_selectedDate.month(), m_selectedDate.daysInMonth());
+    return sumRange(start, end);
+}
+
+int Backend::monthCount() const {
+    int count = 0;
+    const QDate start(m_selectedDate.year(), m_selectedDate.month(), 1);
+    const QDate end(m_selectedDate.year(), m_selectedDate.month(), m_selectedDate.daysInMonth());
+    sumRange(start, end, &count);
+    return count;
+}
+
+qint64 Backend::prevMonthSumCents() const {
+    const QDate prev = QDate(m_selectedDate.year(), m_selectedDate.month(), 1).addMonths(-1);
+    const QDate end(prev.year(), prev.month(), prev.daysInMonth());
+    return sumRange(prev, end);
+}
+
+QString Backend::monthLabel() const {
+    const QLocale loc;
+    const QDate today = QDate::currentDate();
+    if (m_selectedDate.year() == today.year())
+        return loc.toString(m_selectedDate, "MMMM");
+    return loc.toString(m_selectedDate, "MMMM yyyy");
+}
+
+qint64 Backend::monthDailyAvgCents() const {
+    const QDate today = QDate::currentDate();
+    const qint64 sum = monthSumCents();
+    if (sum == 0)
+        return 0;
+    int days = m_selectedDate.daysInMonth();
+    if (m_selectedDate.year() == today.year() && m_selectedDate.month() == today.month())
+        days = qMax(1, today.day());
+    else if (QDate(m_selectedDate.year(), m_selectedDate.month(), 1) > QDate(today.year(), today.month(), 1))
+        return 0;
+    return std::llround(static_cast<double>(sum) / days);
+}
+
+qint64 Backend::monthProjectedCents() const {
+    const QDate today = QDate::currentDate();
+    if (m_selectedDate.year() == today.year() && m_selectedDate.month() == today.month()) {
+        const qint64 avg = monthDailyAvgCents();
+        return avg * m_selectedDate.daysInMonth();
+    }
+    return monthSumCents();
+}
+
+int Backend::remainingMonthDays() const {
+    const QDate today = QDate::currentDate();
+    if (m_selectedDate.year() == today.year() && m_selectedDate.month() == today.month())
+        return qMax(1, m_selectedDate.daysInMonth() - today.day() + 1);
+    return m_selectedDate.daysInMonth();
+}
+
+QVariantList Backend::categories() const {
+    QVariantList list;
+    for (const auto &meta : categoryCatalog()) {
+        QVariantMap item;
+        item["id"] = QString::fromLatin1(meta.id);
+        item["label"] = tr(meta.label);
+        item["colorKey"] = QString::fromLatin1(meta.colorKey);
+        list.append(item);
+    }
+    return list;
+}
+
+QString Backend::categoryLabel(const QString &categoryId) const {
+    for (const auto &meta : categoryCatalog()) {
+        if (categoryId == QLatin1String(meta.id))
+            return tr(meta.label);
+    }
+    return tr("Other");
+}
+
+QString Backend::categoryColorKey(const QString &categoryId) const {
+    for (const auto &meta : categoryCatalog()) {
+        if (categoryId == QLatin1String(meta.id))
+            return QString::fromLatin1(meta.colorKey);
+    }
+    return "accent";
+}
+
+QString Backend::formatNumber(qint64 cents) const {
+    const QLocale loc;
+    const double major = static_cast<double>(cents) / 100.0;
+    return loc.toString(major, 'f', m_currencyDecimals);
+}
+
+QString Backend::formatAmount(qint64 cents) const {
+    const bool negative = cents < 0;
+    const qint64 absCents = negative ? -cents : cents;
+    const QString num = formatNumber(absCents);
+    const QString sym = m_currencySymbol.isEmpty() ? QString("$") : m_currencySymbol;
+    const QString joined = (sym.size() > 1 && !sym.at(0).isSymbol()) ? (sym + " " + num) : (sym + num);
+    return negative ? ("-" + joined) : joined;
+}
+
+QString Backend::normalizeCategory(const QString &token) {
+    const QString t = token.trimmed().toLower();
+    if (t == "food" || t == "drink" || t == "drinks" || t == "groceries" || t == "eat")
+        return "food";
+    if (t == "transport" || t == "transit" || t == "travel" || t == "commute" || t == "car")
+        return "transport";
+    if (t == "home" || t == "bills" || t == "bill" || t == "rent" || t == "utilities")
+        return "home";
+    if (t == "shopping" || t == "shop" || t == "gear")
+        return "shopping";
+    if (t == "health" || t == "med" || t == "medical" || t == "gym")
+        return "health";
+    if (t == "leisure" || t == "fun" || t == "entertainment" || t == "media")
+        return "leisure";
+    if (t == "other" || t == "misc")
+        return "other";
+    return {};
+}
+
+QString Backend::detectCategoryFromText(const QString &text) {
+    const QString lower = text.toLower();
+    const QStringList words = lower.split(QRegularExpression(R"re([^a-z0-9]+)re"), Qt::SkipEmptyParts);
+    for (const auto &meta : categoryCatalog()) {
+        for (const QString &kw : meta.keywords) {
+            if (words.contains(kw) || lower.contains(kw))
+                return QString::fromLatin1(meta.id);
+        }
+    }
+    return "other";
+}
+
+bool Backend::evaluateAmountExpression(const QString &expr, qint64 *centsOut) {
+    const QString cleaned = stripCurrencySymbols(expr);
+    if (cleaned.isEmpty())
+        return false;
+    MathParser parser(cleaned);
+    double val = 0;
+    if (!parser.parse(&val) || val <= 0.0 || val > 100000000.0)
+        return false;
+    const qint64 cents = std::llround(val * 100.0);
+    if (cents <= 0)
+        return false;
+    if (centsOut)
+        *centsOut = cents;
+    return true;
+}
+
+ParsedExpenseInput Backend::parseInput(const QString &raw, const QDate &defaultDate,
+                                       const QString &forcedCategory) {
+    ParsedExpenseInput result;
+    result.date = defaultDate.isValid() ? defaultDate : QDate::currentDate();
+
+    QString working = raw.trimmed();
+    if (working.isEmpty()) {
+        result.error = tr("Enter an amount, e.g. 14.50 coffee");
+        return result;
+    }
+
+    // Extract explicit #category and @date tokens anywhere in the string.
+    QString explicitCategory;
+    const QStringList rawTokens = working.split(QRegularExpression(R"re(\s+)re"), Qt::SkipEmptyParts);
+    QStringList tokens;
+    for (const QString &tok : rawTokens) {
+        if (tok.startsWith('#') && tok.size() > 1) {
+            const QString cat = normalizeCategory(tok.mid(1));
+            if (!cat.isEmpty()) {
+                explicitCategory = cat;
+                result.categoryExplicit = true;
+                continue;
+            }
+        }
+        if (tok.startsWith('@') && tok.size() > 1) {
+            const QDate d = resolveDateTag(tok.mid(1), result.date);
+            if (d.isValid()) {
+                result.date = d;
+                result.dateExplicit = true;
+                continue;
+            }
+        }
+        tokens.append(tok);
+    }
+
+    if (tokens.isEmpty()) {
+        result.error = tr("Missing amount");
+        return result;
+    }
+
+    // Try evaluating the entire remaining string first (e.g. "12.50 + 3.50" or "45/3").
+    qint64 wholeCents = 0;
+    if (evaluateAmountExpression(tokens.join(' '), &wholeCents)) {
+        result.valid = true;
+        result.cents = wholeCents;
+        result.note.clear();
+    } else {
+        // Test leading expression slice and trailing expression slice so "12.50 + 3.50 coffee"
+        // and "coffee (12.50 + 3.50)" both parse cleanly.
+        auto isMathToken = [](const QString &tok) {
+            static const QRegularExpression mathRe(R"re(^[0-9.,+*/()$€£¥₹₩-]+$)re");
+            return mathRe.match(tok).hasMatch();
+        };
+
+        int bestLeadLen = 0;
+        qint64 leadCents = 0;
+        for (int len = 1; len <= tokens.size(); ++len) {
+            if (!isMathToken(tokens.at(len - 1)))
+                break;
+            const QString candidate = tokens.mid(0, len).join(' ');
+            qint64 c = 0;
+            if (evaluateAmountExpression(candidate, &c)) {
+                bestLeadLen = len;
+                leadCents = c;
+            }
+        }
+
+        int bestTrailLen = 0;
+        qint64 trailCents = 0;
+        for (int len = 1; len <= tokens.size(); ++len) {
+            if (!isMathToken(tokens.at(tokens.size() - len)))
+                break;
+            const QString candidate = tokens.mid(tokens.size() - len, len).join(' ');
+            qint64 c = 0;
+            if (evaluateAmountExpression(candidate, &c)) {
+                bestTrailLen = len;
+                trailCents = c;
+            }
+        }
+
+        bool chooseLead = false;
+        if (bestLeadLen > 0 && bestTrailLen == 0) {
+            chooseLead = true;
+        } else if (bestTrailLen > 0 && bestLeadLen == 0) {
+            chooseLead = false;
+        } else if (bestLeadLen > 0 && bestTrailLen > 0) {
+            const QString leadStr = tokens.mid(0, bestLeadLen).join(' ');
+            const QString trailStr = tokens.mid(tokens.size() - bestTrailLen, bestTrailLen).join(' ');
+            if (looksDecimalOrMath(trailStr) && !looksDecimalOrMath(leadStr))
+                chooseLead = false;
+            else
+                chooseLead = true;
+        } else {
+            result.error = tr("Add a valid amount (e.g. 12.50 or 45/3)");
+            return result;
+        }
+
+        if (chooseLead) {
+            result.valid = true;
+            result.cents = leadCents;
+            result.note = tokens.mid(bestLeadLen).join(' ').trimmed();
+        } else {
+            result.valid = true;
+            result.cents = trailCents;
+            result.note = tokens.mid(0, tokens.size() - bestTrailLen).join(' ').trimmed();
+        }
+    }
+
+    if (!explicitCategory.isEmpty()) {
+        result.category = explicitCategory;
+    } else if (!forcedCategory.isEmpty() && forcedCategory != "auto") {
+        const QString norm = normalizeCategory(forcedCategory);
+        result.category = norm.isEmpty() ? "other" : norm;
+    } else if (!result.note.isEmpty()) {
+        result.category = detectCategoryFromText(result.note);
+    } else {
+        result.category = "other";
+    }
+
+    return result;
+}
+
+QVariantMap Backend::previewInput(const QString &text, const QString &forcedCategory) const {
+    const ParsedExpenseInput parsed = parseInput(text, m_selectedDate, forcedCategory);
+    QVariantMap out;
+    out["valid"] = parsed.valid;
+    out["cents"] = parsed.cents;
+    out["formattedAmount"] = parsed.valid ? formatAmount(parsed.cents) : QString();
+    out["note"] = parsed.note;
+    out["fallbackNote"] = parsed.note.isEmpty() ? categoryLabel(parsed.category) : parsed.note;
+    out["category"] = parsed.category;
+    out["categoryLabel"] = categoryLabel(parsed.category);
+    out["dateIso"] = parsed.date.toString(Qt::ISODate);
+    out["dateExplicit"] = parsed.dateExplicit;
+    out["error"] = parsed.error;
+    return out;
+}
+
+bool Backend::addQuickExpense(const QString &text, const QString &forcedCategory) {
+    const ParsedExpenseInput parsed = parseInput(text, m_selectedDate, forcedCategory);
+    if (!parsed.valid) {
+        setStatus(parsed.error, true);
+        return false;
+    }
+    const QString finalNote = parsed.note.isEmpty() ? categoryLabel(parsed.category) : parsed.note;
+    return addExpense(parsed.cents, finalNote, parsed.category, parsed.date.toString(Qt::ISODate));
+}
+
+bool Backend::addExpense(qint64 cents, const QString &note, const QString &category, const QString &dateIso) {
+    if (cents <= 0) {
+        setStatus(tr("Amount must be greater than zero"), true);
+        return false;
+    }
+    const QDate date = dateIso.isEmpty() ? m_selectedDate : QDate::fromString(dateIso, Qt::ISODate);
+    if (!date.isValid()) {
+        setStatus(tr("Invalid date"), true);
+        return false;
+    }
+
+    const QString normCat = normalizeCategory(category);
+    const QString finalCat = normCat.isEmpty() ? "other" : normCat;
+    const QString cleanNote = note.trimmed().isEmpty() ? categoryLabel(finalCat) : note.trimmed();
+
+    Expense item;
+    item.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    item.date = date;
+    item.cents = cents;
+    item.note = cleanNote;
+    item.category = finalCat;
+    item.createdAt = QDateTime::currentMSecsSinceEpoch();
+
+    QVector<Expense> next = m_expenses;
+    next.append(item);
+    pushMutation(tr("Add %1").arg(cleanNote), std::move(next));
+    setStatus(tr("Added %1 · %2").arg(formatAmount(cents), cleanNote), false);
+    return true;
+}
+
+bool Backend::updateExpense(const QString &id, qint64 cents, const QString &note,
+                            const QString &category, const QString &dateIso) {
+    if (cents <= 0) {
+        setStatus(tr("Amount must be greater than zero"), true);
+        return false;
+    }
+
+    QVector<Expense> next = m_expenses;
+    bool found = false;
+    QString finalNote;
+    for (auto &e : next) {
+        if (e.id == id) {
+            const QDate date = dateIso.isEmpty() ? e.date : QDate::fromString(dateIso, Qt::ISODate);
+            if (!date.isValid()) {
+                setStatus(tr("Invalid date"), true);
+                return false;
+            }
+            const QString normCat = normalizeCategory(category);
+            e.cents = cents;
+            e.category = normCat.isEmpty() ? "other" : normCat;
+            e.note = note.trimmed().isEmpty() ? categoryLabel(e.category) : note.trimmed();
+            e.date = date;
+            finalNote = e.note;
+            found = true;
+            break;
+        }
+    }
+    if (!found)
+        return false;
+
+    pushMutation(tr("Edit %1").arg(finalNote), std::move(next));
+    setStatus(tr("Updated %1").arg(finalNote), false);
+    return true;
+}
+
+bool Backend::parseAndUpdateExpense(const QString &id, const QString &amountExpr, const QString &note,
+                                    const QString &category, const QString &dateIso) {
+    qint64 cents = 0;
+    if (!evaluateAmountExpression(amountExpr, &cents)) {
+        setStatus(tr("Enter a valid positive amount"), true);
+        return false;
+    }
+    return updateExpense(id, cents, note, category, dateIso);
+}
+
+bool Backend::deleteExpense(const QString &id) {
+    QVector<Expense> next;
+    next.reserve(m_expenses.size());
+    QString removedNote;
+    qint64 removedCents = 0;
+    bool found = false;
+    for (const auto &e : m_expenses) {
+        if (e.id == id) {
+            found = true;
+            removedNote = e.note;
+            removedCents = e.cents;
+        } else {
+            next.append(e);
+        }
+    }
+    if (!found)
+        return false;
+
+    pushMutation(tr("Delete %1").arg(removedNote), std::move(next));
+    setStatus(tr("Deleted %1 (%2) — Ctrl+Z to undo").arg(removedNote, formatAmount(removedCents)), false);
+    return true;
+}
+
+void Backend::selectDate(const QString &dateIso) {
+    const QDate date = QDate::fromString(dateIso, Qt::ISODate);
+    if (!date.isValid() || date == m_selectedDate)
+        return;
+    m_selectedDate = date;
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::selectToday() {
+    const QDate today = QDate::currentDate();
+    if (m_selectedDate == today)
+        return;
+    m_selectedDate = today;
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::stepDay(int delta) {
+    m_selectedDate = m_selectedDate.addDays(delta);
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::stepWeek(int delta) {
+    m_selectedDate = m_selectedDate.addDays(delta * 7);
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::stepMonth(int delta) {
+    m_selectedDate = m_selectedDate.addMonths(delta);
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::updateSettings(const QString &currencySymbol, int currencyDecimals,
+                             const QString &budgetExpr, bool weekStartsSunday) {
+    const QString sym = currencySymbol.trimmed().isEmpty() ? QString("$") : currencySymbol.trimmed().left(6);
+    const int decimals = qBound(0, currencyDecimals, 2);
+
+    qint64 budget = 0;
+    const QString cleanBudget = budgetExpr.trimmed();
+    if (!cleanBudget.isEmpty() && cleanBudget != "0") {
+        if (!evaluateAmountExpression(cleanBudget, &budget)) {
+            setStatus(tr("Budget must be empty, 0, or a valid amount"), true);
+            return;
+        }
+    }
+
+    m_currencySymbol = sym;
+    m_currencyDecimals = decimals;
+    m_monthlyBudgetCents = budget;
+    m_weekStartsSunday = weekStartsSunday;
+    QString err;
+    if (!saveToDisk(&err))
+        setStatus(err, true);
+    else
+        setStatus(tr("Saved settings"), false);
+    rebuildDerived();
+    emit stateChanged();
+}
+
+void Backend::undo() {
+    if (!canUndo())
+        return;
+    const HistoryEntry &entry = m_history.at(m_undoIndex - 1);
+    m_expenses = entry.before;
+    --m_undoIndex;
+    saveToDisk();
+    rebuildDerived();
+    setStatus(tr("Undid: %1").arg(entry.label), false);
+    emit stateChanged();
+}
+
+void Backend::redo() {
+    if (!canRedo())
+        return;
+    const HistoryEntry &entry = m_history.at(m_undoIndex);
+    m_expenses = entry.after;
+    ++m_undoIndex;
+    saveToDisk();
+    rebuildDerived();
+    setStatus(tr("Redid: %1").arg(entry.label), false);
+    emit stateChanged();
+}
+
+QString Backend::undoLabel() const {
+    return canUndo() ? m_history.at(m_undoIndex - 1).label : QString();
+}
+
+QString Backend::redoLabel() const {
+    return canRedo() ? m_history.at(m_undoIndex).label : QString();
+}
+
+void Backend::exportCsvViaPortal() {
+    if (!m_filePicker) {
+        setStatus(tr("File picker unavailable"), true);
+        return;
+    }
+    const QString suggested = QString("tally-%1.csv").arg(m_selectedDate.toString("yyyy-MM"));
+    m_filePicker->saveFile(tr("Export Expenses (CSV)"), suggested, {"*.csv"}, [this](const QString &path) {
+        if (path.isEmpty())
+            return;
+        QString err;
+        if (exportCsvToFile(path, m_scope, &err))
+            setStatus(tr("Exported %1").arg(QFileInfo(path).fileName()), false);
+        else
+            setStatus(err, true);
+    });
+}
+
+void Backend::importViaPortal() {
+    if (!m_filePicker) {
+        setStatus(tr("File picker unavailable"), true);
+        return;
+    }
+    m_filePicker->openFile(tr("Import Expenses (CSV or JSON)"), {"*.csv", "*.json"}, [this](const QString &path) {
+        if (path.isEmpty())
+            return;
+        QString err;
+        const int count = importFromFile(path, &err);
+        if (count >= 0)
+            setStatus(tr("Imported %n expenses", "", count), false);
+        else
+            setStatus(err, true);
+    });
+}
+
+void Backend::clearStatus() {
+    if (m_statusMessage.isEmpty())
+        return;
+    m_statusMessage.clear();
+    m_statusIsError = false;
+    emit statusChanged();
+}
+
+void Backend::refreshLocale() {
+    rebuildDerived();
+    emit stateChanged();
+}
+
+QString Backend::exportCsvString(const QString &scope) const {
+    QVector<Expense> items;
+    const QDate wStart = weekStartFor(m_selectedDate);
+    const QDate wEnd = wStart.addDays(6);
+    const QDate mStart(m_selectedDate.year(), m_selectedDate.month(), 1);
+    const QDate mEnd(m_selectedDate.year(), m_selectedDate.month(), m_selectedDate.daysInMonth());
+
+    for (const auto &e : m_expenses) {
+        if (scope == "day" && e.date != m_selectedDate)
+            continue;
+        if (scope == "week" && (e.date < wStart || e.date > wEnd))
+            continue;
+        if (scope == "month" && (e.date < mStart || e.date > mEnd))
+            continue;
+        items.append(e);
+    }
+
+    std::sort(items.begin(), items.end(), [](const Expense &a, const Expense &b) {
+        if (a.date != b.date)
+            return a.date > b.date;
+        return a.createdAt > b.createdAt;
+    });
+
+    QString csv = "date,category,amount,currency,note\n";
+    for (const auto &e : items) {
+        const QString amountStr = QString::number(static_cast<double>(e.cents) / 100.0, 'f', m_currencyDecimals);
+        csv += QString("%1,%2,%3,%4,%5\n")
+                   .arg(e.date.toString(Qt::ISODate), e.category, amountStr, csvEscape(m_currencySymbol),
+                        csvEscape(e.note));
+    }
+    return csv;
+}
+
+bool Backend::exportCsvToFile(const QString &filePath, const QString &scope, QString *errorOut) const {
+    const QString dirPath = QFileInfo(filePath).absolutePath();
+    QDir().mkpath(dirPath);
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        if (errorOut)
+            *errorOut = tr("Cannot write %1").arg(filePath);
+        return false;
+    }
+    file.write(exportCsvString(scope).toUtf8());
+    if (!file.commit()) {
+        if (errorOut)
+            *errorOut = tr("Failed to save %1").arg(filePath);
+        return false;
+    }
+    return true;
+}
+
+int Backend::importFromFile(const QString &filePath, QString *errorOut) {
+    QFile file(filePath);
+    if (!file.open(QIODevice::ReadOnly)) {
+        if (errorOut)
+            *errorOut = tr("Cannot open %1").arg(filePath);
+        return -1;
+    }
+
+    const QByteArray raw = file.readAll();
+    QVector<Expense> imported;
+    if (filePath.endsWith(".json", Qt::CaseInsensitive)) {
+        const QJsonDocument doc = QJsonDocument::fromJson(raw);
+        const QJsonArray arr = doc.isObject() ? doc.object().value("expenses").toArray() : doc.array();
+        for (const auto &v : arr) {
+            const QJsonObject o = v.toObject();
+            const QDate date = QDate::fromString(o.value("date").toString(), Qt::ISODate);
+            const qint64 cents = o.value("cents").toInteger(0);
+            if (!date.isValid() || cents <= 0)
+                continue;
+            Expense e;
+            e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            e.date = date;
+            e.cents = cents;
+            const QString cat = normalizeCategory(o.value("category").toString());
+            e.category = cat.isEmpty() ? "other" : cat;
+            e.note = o.value("note").toString().trimmed();
+            if (e.note.isEmpty())
+                e.note = categoryLabel(e.category);
+            e.createdAt = o.value("createdAt").toInteger(QDateTime::currentMSecsSinceEpoch());
+            imported.append(e);
+        }
+    } else {
+        const QString text = QString::fromUtf8(raw);
+        const QStringList lines = text.split(QRegularExpression(R"re(\r?\n)re"), Qt::SkipEmptyParts);
+        for (int i = 0; i < lines.size(); ++i) {
+            const QStringList cols = parseCsvLine(lines.at(i));
+            if (cols.size() < 3)
+                continue;
+            if (i == 0 && cols.at(0).trimmed().compare("date", Qt::CaseInsensitive) == 0)
+                continue;
+            const QDate date = QDate::fromString(cols.at(0).trimmed(), Qt::ISODate);
+            qint64 cents = 0;
+            const bool hasCat = cols.size() >= 5;
+            const QString amountText = hasCat ? cols.at(2) : cols.at(1);
+            if (!date.isValid() || !evaluateAmountExpression(amountText, &cents))
+                continue;
+            Expense e;
+            e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+            e.date = date;
+            e.cents = cents;
+            const QString rawCat = hasCat ? cols.at(1) : QString();
+            const QString cat = normalizeCategory(rawCat);
+            e.note = (hasCat ? cols.at(4) : cols.at(2)).trimmed();
+            e.category = cat.isEmpty() ? detectCategoryFromText(e.note) : cat;
+            if (e.note.isEmpty())
+                e.note = categoryLabel(e.category);
+            e.createdAt = QDateTime::currentMSecsSinceEpoch() + i;
+            imported.append(e);
+        }
+    }
+
+    if (imported.isEmpty()) {
+        if (errorOut)
+            *errorOut = tr("No valid expenses found in file");
+        return -1;
+    }
+
+    QVector<Expense> next = m_expenses;
+    next.append(imported);
+    pushMutation(tr("Import %n expenses", "", imported.size()), std::move(next));
+    return imported.size();
+}
+
+QVariantMap Backend::summaryForDate(const QDate &date) const {
+    const QDate anchor = date.isValid() ? date : QDate::currentDate();
+    const QDate wStart = weekStartFor(anchor);
+    const QDate wEnd = wStart.addDays(6);
+    const QDate mStart(anchor.year(), anchor.month(), 1);
+    const QDate mEnd(anchor.year(), anchor.month(), anchor.daysInMonth());
+
+    int dCount = 0, wCount = 0, mCount = 0;
+    const qint64 dSum = sumRange(anchor, anchor, &dCount);
+    const qint64 wSum = sumRange(wStart, wEnd, &wCount);
+    const qint64 mSum = sumRange(mStart, mEnd, &mCount);
+
+    QVariantMap map;
+    map["date"] = anchor.toString(Qt::ISODate);
+    map["currencySymbol"] = m_currencySymbol;
+    map["currencyDecimals"] = m_currencyDecimals;
+    map["daySumCents"] = dSum;
+    map["daySumFormatted"] = formatAmount(dSum);
+    map["dayCount"] = dCount;
+    map["weekStart"] = wStart.toString(Qt::ISODate);
+    map["weekEnd"] = wEnd.toString(Qt::ISODate);
+    map["weekSumCents"] = wSum;
+    map["weekSumFormatted"] = formatAmount(wSum);
+    map["weekCount"] = wCount;
+    map["month"] = anchor.toString("yyyy-MM");
+    map["monthSumCents"] = mSum;
+    map["monthSumFormatted"] = formatAmount(mSum);
+    map["monthCount"] = mCount;
+    map["monthlyBudgetCents"] = m_monthlyBudgetCents;
+    return map;
+}
+
+QVariantList Backend::listForScope(const QString &scope, const QDate &anchorDate) const {
+    const QDate anchor = anchorDate.isValid() ? anchorDate : QDate::currentDate();
+    const QDate wStart = weekStartFor(anchor);
+    const QDate wEnd = wStart.addDays(6);
+    const QDate mStart(anchor.year(), anchor.month(), 1);
+    const QDate mEnd(anchor.year(), anchor.month(), anchor.daysInMonth());
+
+    QVector<Expense> items;
+    for (const auto &e : m_expenses) {
+        if (scope == "day" && e.date != anchor)
+            continue;
+        if (scope == "week" && (e.date < wStart || e.date > wEnd))
+            continue;
+        if (scope == "month" && (e.date < mStart || e.date > mEnd))
+            continue;
+        items.append(e);
+    }
+
+    std::sort(items.begin(), items.end(), [](const Expense &a, const Expense &b) {
+        if (a.date != b.date)
+            return a.date > b.date;
+        return a.createdAt > b.createdAt;
+    });
+
+    QVariantList out;
+    for (const auto &e : items) {
+        QVariantMap m;
+        m["id"] = e.id;
+        m["date"] = e.date.toString(Qt::ISODate);
+        m["cents"] = e.cents;
+        m["formattedAmount"] = formatAmount(e.cents);
+        m["category"] = e.category;
+        m["note"] = e.note;
+        out.append(m);
+    }
+    return out;
+}
+
+bool Backend::loadFromDisk() {
+    QFile file(m_dataFilePath);
+    if (!file.exists())
+        return true;
+    if (!file.open(QIODevice::ReadOnly))
+        return false;
+
+    const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
+    if (!doc.isObject())
+        return false;
+
+    const QJsonObject root = doc.object();
+    const QJsonObject settings = root.value("settings").toObject();
+    if (!settings.isEmpty()) {
+        const QString sym = settings.value("currencySymbol").toString();
+        if (!sym.isEmpty())
+            m_currencySymbol = sym;
+        m_currencyDecimals = qBound(0, settings.value("currencyDecimals").toInt(2), 2);
+        m_monthlyBudgetCents = qMax<qint64>(0, settings.value("monthlyBudgetCents").toInteger(0));
+        m_weekStartsSunday = settings.value("weekStartsSunday").toBool(false);
+    }
+
+    m_expenses.clear();
+    const QJsonArray arr = root.value("expenses").toArray();
+    for (const auto &v : arr) {
+        const QJsonObject o = v.toObject();
+        const QDate date = QDate::fromString(o.value("date").toString(), Qt::ISODate);
+        const qint64 cents = o.value("cents").toInteger(0);
+        if (!date.isValid() || cents <= 0)
+            continue;
+        Expense e;
+        e.id = o.value("id").toString();
+        if (e.id.isEmpty())
+            e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        e.date = date;
+        e.cents = cents;
+        e.note = o.value("note").toString();
+        const QString cat = normalizeCategory(o.value("category").toString());
+        e.category = cat.isEmpty() ? "other" : cat;
+        e.createdAt = o.value("createdAt").toInteger(0);
+        m_expenses.append(e);
+    }
+    return true;
+}
+
+bool Backend::saveToDisk(QString *errorOut) {
+    const QString dirPath = QFileInfo(m_dataFilePath).absolutePath();
+    if (!QDir().mkpath(dirPath)) {
+        if (errorOut)
+            *errorOut = tr("Could not create data folder %1").arg(dirPath);
+        return false;
+    }
+
+    QJsonObject settings;
+    settings["currencySymbol"] = m_currencySymbol;
+    settings["currencyDecimals"] = m_currencyDecimals;
+    settings["monthlyBudgetCents"] = m_monthlyBudgetCents;
+    settings["weekStartsSunday"] = m_weekStartsSunday;
+
+    QJsonArray arr;
+    for (const auto &e : m_expenses) {
+        QJsonObject o;
+        o["id"] = e.id;
+        o["date"] = e.date.toString(Qt::ISODate);
+        o["cents"] = e.cents;
+        o["note"] = e.note;
+        o["category"] = e.category;
+        o["createdAt"] = e.createdAt;
+        arr.append(o);
+    }
+
+    QJsonObject root;
+    root["version"] = 1;
+    root["settings"] = settings;
+    root["expenses"] = arr;
+
+    // Atomic save: writes beside target then renames, preserving existing data on failure.
+    QSaveFile file(m_dataFilePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (errorOut)
+            *errorOut = tr("Could not save expenses to %1").arg(m_dataFilePath);
+        return false;
+    }
+    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
+    if (!file.commit()) {
+        if (errorOut)
+            *errorOut = tr("Failed committing expenses file %1").arg(m_dataFilePath);
+        return false;
+    }
+    return true;
+}
+
+void Backend::pushMutation(const QString &label, QVector<Expense> nextExpenses) {
+    if (m_undoIndex < m_history.size())
+        m_history.resize(m_undoIndex);
+    HistoryEntry entry{label, m_expenses, std::move(nextExpenses)};
+    m_expenses = entry.after;
+    m_history.append(std::move(entry));
+    if (m_history.size() > 100)
+        m_history.removeFirst();
+    m_undoIndex = m_history.size();
+
+    QString err;
+    if (!saveToDisk(&err))
+        setStatus(err, true);
+    rebuildDerived();
+    emit stateChanged();
+}
+
+QString Backend::formatDayGroupHeader(const QDate &date) const {
+    const QDate today = QDate::currentDate();
+    const QLocale loc;
+    if (date == today)
+        return tr("Today — %1").arg(loc.toString(date, "ddd, MMM d"));
+    if (date == today.addDays(-1))
+        return tr("Yesterday — %1").arg(loc.toString(date, "ddd, MMM d"));
+    if (date.year() == today.year())
+        return loc.toString(date, "dddd — MMM d");
+    return loc.toString(date, "dddd — MMM d, yyyy");
+}
+
+void Backend::rebuildDerived() {
+    const QDate today = QDate::currentDate();
+    const QDate wStart = weekStartFor(m_selectedDate);
+    const QDate wEnd = wStart.addDays(6);
+    const QDate mStart(m_selectedDate.year(), m_selectedDate.month(), 1);
+    const QDate mEnd(m_selectedDate.year(), m_selectedDate.month(), m_selectedDate.daysInMonth());
+
+    // Precompute per-day sums and counts for fast lookups.
+    QHash<QDate, qint64> daySums;
+    QHash<QDate, int> dayCounts;
+    for (const auto &e : m_expenses) {
+        daySums[e.date] += e.cents;
+        dayCounts[e.date] += 1;
+    }
+
+    // 1. Filtered & day-grouped expense stream.
+    QVector<Expense> filtered;
+    const QString query = m_searchQuery.trimmed().toLower();
+    m_filteredSumCents = 0;
+    for (const auto &e : m_expenses) {
+        if (m_scope == "day" && e.date != m_selectedDate)
+            continue;
+        if (m_scope == "week" && (e.date < wStart || e.date > wEnd))
+            continue;
+        if (m_scope == "month" && (e.date < mStart || e.date > mEnd))
+            continue;
+
+        if (!query.isEmpty()) {
+            const QString catLabel = categoryLabel(e.category).toLower();
+            const QString amt = formatAmount(e.cents).toLower();
+            if (!e.note.toLower().contains(query) && !e.category.contains(query) &&
+                !catLabel.contains(query) && !amt.contains(query))
+                continue;
+        }
+        filtered.append(e);
+        m_filteredSumCents += e.cents;
+    }
+
+    std::sort(filtered.begin(), filtered.end(), [](const Expense &a, const Expense &b) {
+        if (a.date != b.date)
+            return a.date > b.date;
+        return a.createdAt > b.createdAt;
+    });
+
+    QHash<QDate, qint64> filteredDaySums;
+    for (const auto &e : filtered)
+        filteredDaySums[e.date] += e.cents;
+
+    m_filteredExpenses.clear();
+    QDate prevDate;
+    for (const auto &e : filtered) {
+        QVariantMap row;
+        row["id"] = e.id;
+        row["dateIso"] = e.date.toString(Qt::ISODate);
+        row["dayHeader"] = formatDayGroupHeader(e.date);
+        row["isNewDayGroup"] = (e.date != prevDate);
+        row["daySubtotalCents"] = filteredDaySums.value(e.date);
+        row["cents"] = e.cents;
+        row["editNumber"] = QString::number(static_cast<double>(e.cents) / 100.0, 'f', m_currencyDecimals);
+        row["note"] = e.note;
+        row["category"] = e.category;
+        row["categoryLabel"] = categoryLabel(e.category);
+        row["colorKey"] = categoryColorKey(e.category);
+        m_filteredExpenses.append(row);
+        prevDate = e.date;
+    }
+
+    // 2. 7-Day weekly velocity bar series.
+    qint64 maxWeekDay = 1;
+    for (int i = 0; i < 7; ++i)
+        maxWeekDay = qMax(maxWeekDay, daySums.value(wStart.addDays(i), 0));
+
+    const QLocale loc;
+    m_weekDailySeries.clear();
+    for (int i = 0; i < 7; ++i) {
+        const QDate d = wStart.addDays(i);
+        const qint64 sum = daySums.value(d, 0);
+        QVariantMap bar;
+        bar["dateIso"] = d.toString(Qt::ISODate);
+        bar["dayShort"] = loc.toString(d, "ddd");
+        bar["dayNum"] = d.day();
+        bar["cents"] = sum;
+        bar["count"] = dayCounts.value(d, 0);
+        bar["isToday"] = (d == today);
+        bar["isSelected"] = (d == m_selectedDate);
+        bar["ratio"] = (sum == 0) ? 0.0 : static_cast<double>(sum) / static_cast<double>(maxWeekDay);
+        m_weekDailySeries.append(bar);
+    }
+
+    // 3. Monthly spending heatmap calendar (35 or 42 cells depending on weeks spanned).
+    qint64 maxMonthDay = 1;
+    for (int day = 1; day <= mEnd.day(); ++day)
+        maxMonthDay = qMax(maxMonthDay, daySums.value(QDate(mStart.year(), mStart.month(), day), 0));
+
+    const QDate gridStart = weekStartFor(mStart);
+    const int leadingDays = gridStart.daysTo(mStart);
+    const int cellCount = (leadingDays + mEnd.day() > 35) ? 42 : 35;
+    m_monthCalendarCells.clear();
+    for (int i = 0; i < cellCount; ++i) {
+        const QDate d = gridStart.addDays(i);
+        const bool inMonth = (d.month() == mStart.month() && d.year() == mStart.year());
+        const qint64 sum = daySums.value(d, 0);
+        QVariantMap cell;
+        cell["day"] = d.day();
+        cell["dateIso"] = d.toString(Qt::ISODate);
+        cell["inMonth"] = inMonth;
+        cell["cents"] = sum;
+        cell["count"] = dayCounts.value(d, 0);
+        cell["isToday"] = (d == today);
+        cell["isSelected"] = (d == m_selectedDate);
+        cell["intensity"] = (sum == 0) ? 0.0 : static_cast<double>(sum) / static_cast<double>(maxMonthDay);
+        m_monthCalendarCells.append(cell);
+    }
+
+    // 4. Category breakdown for m_breakdownScope.
+    QDate bStart = mStart, bEnd = mEnd;
+    if (m_breakdownScope == "day") {
+        bStart = m_selectedDate;
+        bEnd = m_selectedDate;
+    } else if (m_breakdownScope == "week") {
+        bStart = wStart;
+        bEnd = wEnd;
+    }
+
+    QHash<QString, qint64> catSums;
+    QHash<QString, int> catCounts;
+    qint64 breakdownTotal = 0;
+    for (const auto &e : m_expenses) {
+        if (e.date >= bStart && e.date <= bEnd) {
+            catSums[e.category] += e.cents;
+            catCounts[e.category] += 1;
+            breakdownTotal += e.cents;
+        }
+    }
+
+    struct CatRow {
+        QString id;
+        qint64 cents;
+        int count;
+    };
+    QVector<CatRow> catRows;
+    for (auto it = catSums.begin(); it != catSums.end(); ++it)
+        catRows.append({it.key(), it.value(), catCounts.value(it.key())});
+    std::sort(catRows.begin(), catRows.end(), [](const CatRow &a, const CatRow &b) {
+        return a.cents > b.cents;
+    });
+
+    m_categoryBreakdown.clear();
+    for (const auto &r : catRows) {
+        QVariantMap m;
+        m["id"] = r.id;
+        m["label"] = categoryLabel(r.id);
+        m["colorKey"] = categoryColorKey(r.id);
+        m["cents"] = r.cents;
+        m["count"] = r.count;
+        m["share"] = (breakdownTotal == 0) ? 0.0 : static_cast<double>(r.cents) / static_cast<double>(breakdownTotal);
+        m_categoryBreakdown.append(m);
+    }
+
+    // 5. Frequent quick-repeat presets learned from history.
+    struct FreqItem {
+        QString note;
+        QString category;
+        qint64 cents = 0;
+        int hits = 0;
+        qint64 latest = 0;
+    };
+    QHash<QString, FreqItem> freqMap;
+    for (const auto &e : m_expenses) {
+        const QString key = e.note.toLower() + "|" + e.category + "|" + QString::number(e.cents);
+        auto &entry = freqMap[key];
+        entry.note = e.note;
+        entry.category = e.category;
+        entry.cents = e.cents;
+        entry.hits += 1;
+        entry.latest = qMax(entry.latest, e.createdAt);
+    }
+    QVector<FreqItem> freqList = freqMap.values().toVector();
+    std::sort(freqList.begin(), freqList.end(), [](const FreqItem &a, const FreqItem &b) {
+        if (a.hits != b.hits)
+            return a.hits > b.hits;
+        return a.latest > b.latest;
+    });
+    m_frequentExpenses.clear();
+    for (int i = 0; i < qMin(3, freqList.size()); ++i) {
+        const auto &f = freqList.at(i);
+        QVariantMap m;
+        m["note"] = f.note;
+        m["category"] = f.category;
+        m["colorKey"] = categoryColorKey(f.category);
+        m["cents"] = f.cents;
+        m["hits"] = f.hits;
+        m_frequentExpenses.append(m);
+    }
+}
+
+void Backend::setStatus(const QString &message, bool isError) {
+    m_statusMessage = message;
+    m_statusIsError = isError;
+    emit statusChanged();
+}

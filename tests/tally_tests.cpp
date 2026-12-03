@@ -1,0 +1,312 @@
+#include <QDir>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QQmlApplicationEngine>
+#include <QQmlContext>
+#include <QQuickStyle>
+#include <QQuickWindow>
+#include <QTemporaryDir>
+#include <QtTest>
+
+#include "backend.h"
+#include "cli.h"
+#include "filepicker.h"
+#include "theme.h"
+#include "translator.h"
+
+namespace {
+
+class FakeFilePicker : public FilePicker {
+public:
+    QString nextOpenPath;
+    QString nextSavePath;
+    QString lastTitle;
+
+    void openFile(const QString &title, const QStringList &, Callback callback) override {
+        lastTitle = title;
+        if (callback)
+            callback(nextOpenPath);
+    }
+
+    void saveFile(const QString &title, const QString &, const QStringList &, Callback callback) override {
+        lastTitle = title;
+        if (callback)
+            callback(nextSavePath);
+    }
+};
+
+} // namespace
+
+class TallyTests : public QObject {
+    Q_OBJECT
+
+private slots:
+    void parsesNaturalAndMathInputs()
+    {
+        const QDate anchor(2026, 12, 4);
+
+        const auto coffee = Backend::parseInput("14.50 coffee", anchor);
+        QVERIFY(coffee.valid);
+        QCOMPARE(coffee.cents, 1450);
+        QCOMPARE(coffee.note, QString("coffee"));
+        QCOMPARE(coffee.category, QString("food"));
+        QCOMPARE(coffee.date, anchor);
+
+        const auto trailing = Backend::parseInput("morning metro 3.25", anchor);
+        QVERIFY(trailing.valid);
+        QCOMPARE(trailing.cents, 325);
+        QCOMPARE(trailing.note, QString("morning metro"));
+        QCOMPARE(trailing.category, QString("transport"));
+
+        const auto mathSplit = Backend::parseInput("45/3 dinner #leisure @yesterday", anchor);
+        QVERIFY(mathSplit.valid);
+        QCOMPARE(mathSplit.cents, 1500);
+        QCOMPARE(mathSplit.note, QString("dinner"));
+        QCOMPARE(mathSplit.category, QString("leisure"));
+        QCOMPARE(mathSplit.date, QDate::currentDate().addDays(-1));
+
+        const auto mathSpaces = Backend::parseInput("12.50 + 3.50 cafe", anchor);
+        QVERIFY(mathSpaces.valid);
+        QCOMPARE(mathSpaces.cents, 1600);
+        QCOMPARE(mathSpaces.note, QString("cafe"));
+
+        const auto parenMath = Backend::parseInput("(24 + 6) * 2 team lunch", anchor);
+        QVERIFY(parenMath.valid);
+        QCOMPARE(parenMath.cents, 6000);
+        QCOMPARE(parenMath.note, QString("team lunch"));
+
+        const auto trailingMath = Backend::parseInput("team dinner 12.50 + 3.50", anchor);
+        QVERIFY(trailingMath.valid);
+        QCOMPARE(trailingMath.cents, 1600);
+        QCOMPARE(trailingMath.note, QString("team dinner"));
+
+        const auto commaDecimal = Backend::parseInput("₹12,50 chai", anchor);
+        QVERIFY(commaDecimal.valid);
+        QCOMPARE(commaDecimal.cents, 1250);
+        QCOMPARE(commaDecimal.note, QString("chai"));
+
+        const auto disambiguated = Backend::parseInput("5 guys burger 18.50", anchor);
+        QVERIFY(disambiguated.valid);
+        QCOMPARE(disambiguated.cents, 1850);
+        QCOMPARE(disambiguated.note, QString("5 guys burger"));
+
+        const auto invalid = Backend::parseInput("only words", anchor);
+        QVERIFY(!invalid.valid);
+    }
+
+    void computesDailyWeeklyAndMonthlySums()
+    {
+        QTemporaryDir dir;
+        Backend backend(dir.filePath("expenses.json"));
+
+        // Dec 4, 2026 is a Friday; Mon..Sun of that week is Nov 30 .. Dec 6, 2026.
+        QVERIFY(backend.addExpense(1000, "Coffee", "food", "2026-12-04"));
+        QVERIFY(backend.addExpense(2500, "Lunch", "food", "2026-12-04"));
+        QVERIFY(backend.addExpense(1500, "Train", "transport", "2026-12-02"));
+        QVERIFY(backend.addExpense(3000, "Groceries", "food", "2026-11-30")); // Same week, previous month
+        QVERIFY(backend.addExpense(5000, "Rent share", "home", "2026-12-10")); // Same month, next week
+        QVERIFY(backend.addExpense(4000, "Last week", "other", "2026-11-26")); // Previous week
+
+        backend.selectDate("2026-12-04");
+        QCOMPARE(backend.daySumCents(), 3500);
+        QCOMPARE(backend.dayCount(), 2);
+        QCOMPARE(backend.weekSumCents(), 8000); // 1000 + 2500 + 1500 + 3000
+        QCOMPARE(backend.weekCount(), 4);
+        QCOMPARE(backend.prevWeekSumCents(), 4000);
+        QCOMPARE(backend.monthSumCents(), 10000); // 1000 + 2500 + 1500 + 5000 (Nov 30 excluded)
+        QCOMPARE(backend.monthCount(), 4);
+        QCOMPARE(backend.prevMonthSumCents(), 7000); // Nov 30 (3000) + Nov 26 (4000)
+        QCOMPARE(backend.weekDailySeries().size(), 7);
+        QCOMPARE(backend.monthCalendarCells().size(), 35);
+
+        // Switching to Sunday week start excludes Nov 30? No, Nov 30 is Monday, still in Nov 29..Dec 5.
+        // Test Nov 29 (Sunday): belongs to Dec 4's week only if weekStartsSunday is true.
+        QVERIFY(backend.addExpense(700, "Sunday snack", "food", "2026-11-29"));
+        QCOMPARE(backend.weekSumCents(), 8000);
+        backend.updateSettings("$", 2, "", true);
+        QCOMPARE(backend.weekSumCents(), 8700);
+    }
+
+    void editsDeletesUndosRedosAndPersists()
+    {
+        QTemporaryDir dir;
+        const QString file = dir.filePath("expenses.json");
+        {
+            Backend backend(file);
+            backend.selectDate("2026-12-04");
+            QVERIFY(backend.addQuickExpense("12.00 espresso"));
+            QCOMPARE(backend.daySumCents(), 1200);
+            const QString id = backend.rawExpenses().first().id;
+
+            QVERIFY(backend.parseAndUpdateExpense(id, "15.50", "double espresso", "food", "2026-12-04"));
+            QCOMPARE(backend.daySumCents(), 1550);
+
+            QVERIFY(backend.deleteExpense(id));
+            QCOMPARE(backend.daySumCents(), 0);
+            QVERIFY(backend.canUndo());
+
+            backend.undo();
+            QCOMPARE(backend.daySumCents(), 1550);
+            backend.undo();
+            QCOMPARE(backend.daySumCents(), 1200);
+            backend.redo();
+            QCOMPARE(backend.daySumCents(), 1550);
+        }
+
+        // Reload fresh instance from disk
+        Backend reloaded(file);
+        reloaded.selectDate("2026-12-04");
+        QCOMPARE(reloaded.daySumCents(), 1550);
+        QCOMPARE(reloaded.rawExpenses().first().note, QString("double espresso"));
+    }
+
+    void exportsAndImportsViaInjectedPortalPicker()
+    {
+        QTemporaryDir dir;
+        const QString csvPath = dir.filePath("export.csv");
+
+        auto picker1 = std::make_unique<FakeFilePicker>();
+        picker1->nextSavePath = csvPath;
+        Backend source(dir.filePath("a.json"), std::move(picker1));
+        QVERIFY(source.addExpense(1450, "Coffee, \"Large\"", "food", "2026-12-04"));
+        QVERIFY(source.addExpense(2200, "Metro card", "transport", "2026-12-03"));
+        source.setScope("all");
+        source.exportCsvViaPortal();
+        QVERIFY(QFile::exists(csvPath));
+
+        auto picker2 = std::make_unique<FakeFilePicker>();
+        picker2->nextOpenPath = csvPath;
+        Backend target(dir.filePath("b.json"), std::move(picker2));
+        target.importViaPortal();
+        target.selectDate("2026-12-04");
+        QCOMPARE(target.totalCount(), 2);
+        QCOMPARE(target.daySumCents(), 1450);
+        QCOMPARE(target.weekSumCents(), 3650);
+        QCOMPARE(target.rawExpenses().first().note, QString("Coffee, \"Large\""));
+    }
+
+    void themeFallsBackReadsPaletteAndFollowsHyprlandRounding()
+    {
+        QTemporaryDir dir;
+        Theme fallback(dir.path());
+        QCOMPARE(fallback.accent(), QString("#FFD60A"));
+        QCOMPARE(fallback.accentForeground(), QString("black"));
+
+        QDir(dir.path()).mkpath("theme");
+        write(dir.path() + "/theme/colors.toml",
+              "mode = \"dark\"\naccent = \"#112233\"\ngreen = \"#a3be8c\"\n");
+        Theme palette(dir.path());
+        QCOMPARE(palette.accent(), QString("#112233"));
+        QCOMPARE(palette.accentForeground(), QString("white"));
+        QCOMPARE(palette.green(), QString("#a3be8c"));
+
+        const QString response = dir.filePath("response.json");
+        const QString command = dir.filePath("hyprctl");
+        write(command, "#!/bin/sh\ncat '" + response.toUtf8() + "'\n");
+        QVERIFY(QFile::setPermissions(command, QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
+        write(response, "{\"int\":0}");
+
+        Theme rounded(dir.path(), nullptr, command);
+        QCOMPARE(rounded.radius(), 0);
+        write(response, "{\"int\":6}");
+        QTRY_COMPARE(rounded.radius(), 6);
+    }
+
+    void translatorFollowsOmarchyLanguageAndPlurals()
+    {
+        QTemporaryDir dir;
+        Translator fallback(dir.path() + "/language", dir.path());
+        QCOMPARE(fallback.language(), QString("en"));
+        QVERIFY(fallback.translate("Main", "Save").isNull());
+
+        write(dir.path() + "/language", "pt-BR\n");
+        write(dir.path() + "/pt.json", R"({"Save": "Guardar", "Cancel": "Cancelar"})");
+        write(dir.path() + "/pt-BR.json", R"({"Save": "Salvar"})");
+
+        Translator ptbr(dir.path() + "/language", dir.path());
+        QCOMPARE(ptbr.language(), QString("pt-BR"));
+        QCOMPARE(ptbr.translate("Main", "Save"), QString("Salvar"));
+        QCOMPARE(ptbr.translate("Main", "Cancel"), QString("Cancelar"));
+
+        write(dir.path() + "/language", "da\n");
+        write(dir.path() + "/da.json",
+              R"({"%n expenses": {"one": "%n udgift", "other": "%n udgifter"}})");
+        Translator da(dir.path() + "/language", dir.path());
+        QCOMPARE(da.translate("Main", "%n expenses", nullptr, 1), QString("%n udgift"));
+        QCOMPARE(da.translate("Main", "%n expenses", nullptr, 4), QString("%n udgifter"));
+        QCOMPARE(Translator::pluralCategory("ar", 2), QString("two"));
+        QCOMPARE(Translator::pluralCategory("ja", 5), QString("other"));
+        QLocale::setDefault(QLocale("en-US"));
+    }
+
+    void cliSubcommandsWorkHeadless()
+    {
+        QTemporaryDir dir;
+        const QString dataFile = dir.filePath("cli.json");
+        const QString skillFile = dir.filePath("skills/tally/SKILL.md");
+
+        QCOMPARE(runCliCommand({"tally", "add", "18.50 coffee", "--date", "2026-12-04", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tally", "add", "31.50 dinner", "--date", "2026-12-02", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tally", "summary", "--date", "2026-12-04", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tally", "list", "--period", "week", "--date", "2026-12-04", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tally", "export", dir.filePath("out.csv"), "--json"}, dataFile), 0);
+        QVERIFY(QFile::exists(dir.filePath("out.csv")));
+        QCOMPARE(runCliCommand({"tally", "skill", "install", "--json"}, dataFile, skillFile), 0);
+        QVERIFY(QFile::exists(skillFile));
+        QCOMPARE(runCliCommand({"tally", "add", "invalid"}, dataFile), 1);
+    }
+
+    void qmlLoadsAndRendersCleanlyOffscreen()
+    {
+        QTemporaryDir dir;
+        QQuickStyle::setStyle("Material");
+
+        Translator translator(dir.path() + "/language");
+        Theme theme(dir.path());
+        Backend backend(dir.filePath("ui.json"));
+        QVERIFY(backend.addExpense(450, "Morning espresso", "food", "2026-12-04"));
+        QVERIFY(backend.addExpense(1850, "Lunch bowl", "food", "2026-12-04"));
+        QVERIFY(backend.addExpense(3400, "Metro pass", "transport", "2026-12-02"));
+        backend.selectDate("2026-12-04");
+
+        QQmlApplicationEngine engine;
+        engine.rootContext()->setContextProperty("translator", &translator);
+        engine.rootContext()->setContextProperty("theme", &theme);
+        engine.rootContext()->setContextProperty("backend", &backend);
+        engine.load(QUrl("qrc:/Main.qml"));
+        QVERIFY(!engine.rootObjects().isEmpty());
+
+        auto *window = qobject_cast<QQuickWindow *>(engine.rootObjects().first());
+        QVERIFY(window != nullptr);
+        QTest::qWait(80);
+
+        // Exercise typing directly into the focused quick-entry bar and pressing Return.
+        for (const QChar ch : QString("12.50 + 2.50 pastry")) {
+            QKeyEvent press(QEvent::KeyPress, 0, Qt::NoModifier, QString(ch));
+            QKeyEvent release(QEvent::KeyRelease, 0, Qt::NoModifier, QString(ch));
+            QCoreApplication::sendEvent(window, &press);
+            QCoreApplication::sendEvent(window, &release);
+        }
+        QTest::keyClick(window, Qt::Key_Return);
+        QTest::qWait(40);
+        QCOMPARE(backend.daySumCents(), 3800);
+        QCOMPARE(backend.weekSumCents(), 7200);
+        QCOMPARE(backend.monthSumCents(), 7200);
+
+        const QImage grab = window->grabWindow();
+        QVERIFY(!grab.isNull());
+        QVERIFY(grab.width() >= 780);
+    }
+
+private:
+    static void write(const QString &path, const QByteArray &contents)
+    {
+        QFile file(path);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(contents);
+    }
+};
+
+QTEST_MAIN(TallyTests)
+#include "tally_tests.moc"

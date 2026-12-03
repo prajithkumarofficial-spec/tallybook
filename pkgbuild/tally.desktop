@@ -1,0 +1,27 @@
+[Desktop Entry]
+Type=Application
+Name=Tally
+Name[ar]=تالي
+Name[da]=Tally
+Name[de]=Tally
+Name[es_MX]=Tally
+Name[fr]=Tally
+Name[hi]=टैली
+Name[ja]=Tally
+Name[pt]=Tally
+Name[pt_BR]=Tally
+Comment=Track daily expenses with weekly and monthly sums
+Comment[ar]=تتبع المصاريف اليومية مع المجاميع الأسبوعية والشهرية
+Comment[da]=Hold styr på daglige udgifter med uge- og månedssummer
+Comment[de]=Tägliche Ausgaben mit Wochen- und Monatssummen erfassen
+Comment[es_MX]=Registra gastos diarios con sumas semanales y mensuales
+Comment[fr]=Suivez vos dépenses quotidiennes avec totaux hebdomadaires et mensuels
+Comment[hi]=साप्ताहिक और मासिक योग के साथ दैनिक खर्च दर्ज करें
+Comment[ja]=日次の支出を記録し、週次・月次の合計を確認
+Comment[pt]=Registe despesas diárias com totais semanais e mensais
+Comment[pt_BR]=Registre despesas diárias com somas semanais e mensais
+Exec=tally %f
+Icon=tally
+Terminal=false
+Categories=Office;Finance;Utility;
+StartupWMClass=tally

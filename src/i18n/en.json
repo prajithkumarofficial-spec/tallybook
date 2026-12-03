@@ -1,0 +1,14 @@
+{
+  "%n expenses": {
+    "one": "%n expense",
+    "other": "%n expenses"
+  },
+  "Import %n expenses": {
+    "one": "Import %n expense",
+    "other": "Import %n expenses"
+  },
+  "Imported %n expenses": {
+    "one": "Imported %n expense",
+    "other": "Imported %n expenses"
+  }
+}
