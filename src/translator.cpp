@@ -22,6 +22,14 @@ Translator::Translator(const QString &languageFile, const QString &catalogDirect
     reload();
 }
 
+void Translator::setLanguageOverride(const QString &language) {
+    const QString clean = language.trimmed();
+    if (clean == m_overrideLanguage)
+        return;
+    m_overrideLanguage = clean;
+    reload();
+}
+
 // One registry code on the first line; anything else, or no file, is English.
 QString Translator::readLanguage(const QString &path) {
     QFile file(path);
@@ -107,8 +115,8 @@ void Translator::reload() {
     if (QFileInfo::exists(m_languageFile))
         m_watcher.addPath(m_languageFile);
 
-    // Catalogs are compiled in, so only a different language needs a reload.
-    const QString language = readLanguage(m_languageFile);
+    // Explicit in-app override takes precedence over ~/.config/omarchy/language.
+    const QString language = m_overrideLanguage.isEmpty() ? readLanguage(m_languageFile) : m_overrideLanguage;
     if (language == m_language)
         return;
 

@@ -6,9 +6,9 @@ import QtQuick.Layouts
 ApplicationWindow {
     id: win
     width: 1160
-    height: 800
-    minimumWidth: 820
-    minimumHeight: 600
+    height: 820
+    minimumWidth: 900
+    minimumHeight: 620
     visible: true
     title: qsTr("Tally")
     color: theme.darkerBackground
@@ -120,6 +120,7 @@ ApplicationWindow {
     Shortcut { sequence: "Ctrl+E"; context: Qt.ApplicationShortcut; onActivated: backend.exportCsvViaPortal() }
     Shortcut { sequence: "Ctrl+O"; context: Qt.ApplicationShortcut; onActivated: backend.importViaPortal() }
     Shortcut { sequence: "Ctrl+B"; context: Qt.ApplicationShortcut; onActivated: settingsDialog.openDialog() }
+    Shortcut { sequence: "Ctrl+,"; context: Qt.ApplicationShortcut; onActivated: settingsDialog.openDialog() }
     Shortcut {
         sequences: [StandardKey.Undo]
         context: Qt.ApplicationShortcut
@@ -376,8 +377,9 @@ ApplicationWindow {
                     }
                 }
 
-                // Currency & Budget Pill
+                // Settings button (Language, Currency, Monthly Budget, Week Start)
                 Rectangle {
+                    id: settingsButton
                     implicitHeight: 32
                     implicitWidth: cfgRow.implicitWidth + 18
                     radius: theme.radius
@@ -387,7 +389,7 @@ ApplicationWindow {
 
                     HoverHandler { id: cfgHov }
                     ToolTip.visible: cfgHov.hovered
-                    ToolTip.text: qsTr("Currency & monthly budget (Ctrl+B)")
+                    ToolTip.text: qsTr("Settings (Ctrl+,)")
 
                     RowLayout {
                         id: cfgRow
@@ -395,21 +397,16 @@ ApplicationWindow {
                         spacing: 6
 
                         Text {
-                            text: backend.currencySymbol
+                            text: "⚙"
                             color: theme.accent
                             font.pixelSize: 13
-                            font.weight: Font.Bold
                         }
 
                         Text {
-                            text: {
-                                void(translator.language)
-                                return backend.monthlyBudgetCents > 0
-                                        ? qsTr("Budget %1").arg(backend.formatAmount(backend.monthlyBudgetCents))
-                                        : qsTr("Budget")
-                            }
+                            text: qsTr("Settings")
                             color: theme.lightForeground
                             font.pixelSize: 12
+                            font.weight: Font.Medium
                         }
                     }
 
@@ -671,6 +668,7 @@ ApplicationWindow {
                                 color: theme.darkForeground
                                 font.pixelSize: 11
                                 Layout.fillWidth: true
+                                elide: Text.ElideRight
                             }
 
                             Text {
@@ -686,6 +684,7 @@ ApplicationWindow {
                                 color: pct > 0 ? theme.orange : (pct < 0 ? theme.green : theme.darkForeground)
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
+                                elide: Text.ElideRight
                             }
                         }
                     }
@@ -794,9 +793,10 @@ ApplicationWindow {
                                         void(translator.language)
                                         if (backend.monthlyBudgetCents > 0) {
                                             const left = backend.monthlyBudgetCents - backend.monthSumCents
+                                            const total = backend.formatAmount(backend.monthlyBudgetCents)
                                             return left >= 0
-                                                ? qsTr("%1 left").arg(backend.formatAmount(left))
-                                                : qsTr("%1 over budget").arg(backend.formatAmount(-left))
+                                                ? qsTr("%1 left of %2").arg(backend.formatAmount(left), total)
+                                                : qsTr("%1 over %2 budget").arg(backend.formatAmount(-left), total)
                                         }
                                         return qsTr("%n expenses", "", backend.monthCount)
                                     }
@@ -804,6 +804,7 @@ ApplicationWindow {
                                            ? theme.red : theme.darkForeground
                                     font.pixelSize: 11
                                     Layout.fillWidth: true
+                                    elide: Text.ElideRight
                                 }
 
                                 Text {
@@ -965,136 +966,137 @@ ApplicationWindow {
                         }
                     }
 
-                    // Category pills + Frequent Quick-Repeats
-                    RowLayout {
+                    // Category pills (wrapping cleanly on narrow widths)
+                    Flow {
                         Layout.fillWidth: true
-                        spacing: 8
+                        spacing: 5
 
-                        RowLayout {
-                            spacing: 5
+                        Rectangle {
+                            readonly property bool active: win.selectedCategory === "auto"
+                            implicitWidth: autoTxt.implicitWidth + 12
+                            implicitHeight: 24
+                            radius: Math.min(4, theme.radius)
+                            color: active ? Qt.alpha(theme.accent, 0.2) : Qt.alpha(theme.foreground, 0.04)
+                            border.width: 1
+                            border.color: active ? theme.accent : Qt.alpha(theme.foreground, 0.09)
 
-                            Rectangle {
-                                readonly property bool active: win.selectedCategory === "auto"
-                                implicitWidth: autoTxt.implicitWidth + 12
-                                implicitHeight: 24
-                                radius: Math.min(4, theme.radius)
-                                color: active ? Qt.alpha(theme.accent, 0.2) : Qt.alpha(theme.foreground, 0.04)
-                                border.width: 1
-                                border.color: active ? theme.accent : Qt.alpha(theme.foreground, 0.09)
-
-                                Text {
-                                    id: autoTxt
-                                    anchors.centerIn: parent
-                                    text: qsTr("Auto")
-                                    color: active ? theme.accent : theme.lightForeground
-                                    font.pixelSize: 11
-                                    font.weight: active ? Font.DemiBold : Font.Normal
-                                }
-                                MouseArea {
-                                    anchors.fill: parent
-                                    cursorShape: Qt.PointingHandCursor
-                                    onClicked: win.selectedCategory = "auto"
-                                }
+                            Text {
+                                id: autoTxt
+                                anchors.centerIn: parent
+                                text: qsTr("Auto")
+                                color: active ? theme.accent : theme.lightForeground
+                                font.pixelSize: 11
+                                font.weight: active ? Font.DemiBold : Font.Normal
                             }
-
-                            Repeater {
-                                model: backend.categories
-                                delegate: Rectangle {
-                                    id: catPill
-                                    required property var modelData
-                                    readonly property bool active: win.selectedCategory === modelData.id
-                                    readonly property color c: win.resolveColor(modelData.colorKey)
-                                    implicitWidth: pillRow.implicitWidth + 12
-                                    implicitHeight: 24
-                                    radius: Math.min(4, theme.radius)
-                                    color: active ? Qt.alpha(catPill.c, 0.22) : Qt.alpha(theme.foreground, 0.04)
-                                    border.width: 1
-                                    border.color: active ? catPill.c : Qt.alpha(theme.foreground, 0.09)
-
-                                    RowLayout {
-                                        id: pillRow
-                                        anchors.centerIn: parent
-                                        spacing: 4
-
-                                        Rectangle { width: 6; height: 6; radius: 3; color: catPill.c }
-                                        Text {
-                                            text: {
-                                                void(translator.language)
-                                                return backend.categoryLabel(modelData.id)
-                                            }
-                                            color: catPill.active ? catPill.c : theme.lightForeground
-                                            font.pixelSize: 11
-                                            font.weight: catPill.active ? Font.DemiBold : Font.Normal
-                                        }
-                                    }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: win.selectedCategory = (catPill.active ? "auto" : modelData.id)
-                                    }
-                                }
+                            MouseArea {
+                                anchors.fill: parent
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.selectedCategory = "auto"
                             }
                         }
 
-                        Item { Layout.fillWidth: true }
+                        Repeater {
+                            model: backend.categories
+                            delegate: Rectangle {
+                                id: catPill
+                                required property var modelData
+                                readonly property bool active: win.selectedCategory === modelData.id
+                                readonly property color c: win.resolveColor(modelData.colorKey)
+                                implicitWidth: pillRow.implicitWidth + 12
+                                implicitHeight: 24
+                                radius: Math.min(4, theme.radius)
+                                color: active ? Qt.alpha(catPill.c, 0.22) : Qt.alpha(theme.foreground, 0.04)
+                                border.width: 1
+                                border.color: active ? catPill.c : Qt.alpha(theme.foreground, 0.09)
 
-                        // Quick Repeat Chips
-                        RowLayout {
-                            spacing: 5
-                            visible: backend.frequentExpenses.length > 0
+                                RowLayout {
+                                    id: pillRow
+                                    anchors.centerIn: parent
+                                    spacing: 4
 
+                                    Rectangle { width: 6; height: 6; radius: 3; color: catPill.c }
+                                    Text {
+                                        text: {
+                                            void(translator.language)
+                                            return backend.categoryLabel(modelData.id)
+                                        }
+                                        color: catPill.active ? catPill.c : theme.lightForeground
+                                        font.pixelSize: 11
+                                        font.weight: catPill.active ? Font.DemiBold : Font.Normal
+                                    }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: win.selectedCategory = (catPill.active ? "auto" : modelData.id)
+                                }
+                            }
+                        }
+                    }
+
+                    // Frequent Quick-Repeats row (separate line so German pills never collide)
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 6
+                        visible: backend.frequentExpenses.length > 0
+
+                        Item {
+                            implicitWidth: repTitle.implicitWidth
+                            height: 24
                             Text {
+                                id: repTitle
+                                anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Repeat:")
                                 color: theme.darkForeground
                                 font.pixelSize: 11
                             }
+                        }
 
-                            Repeater {
-                                model: backend.frequentExpenses
-                                delegate: Rectangle {
-                                    id: repChip
-                                    required property var modelData
-                                    readonly property color c: win.resolveColor(modelData.colorKey)
-                                    implicitWidth: Math.min(165, repRow.implicitWidth + 12)
-                                    implicitHeight: 24
-                                    radius: Math.min(4, theme.radius)
-                                    color: repHov.hovered ? Qt.alpha(repChip.c, 0.22) : theme.darkerBackground
-                                    border.width: 1
-                                    border.color: Qt.alpha(repChip.c, 0.35)
-                                    clip: true
+                        Repeater {
+                            model: backend.frequentExpenses
+                            delegate: Rectangle {
+                                id: repChip
+                                required property var modelData
+                                readonly property color c: win.resolveColor(modelData.colorKey)
+                                implicitWidth: Math.min(210, repRow.implicitWidth + 14)
+                                implicitHeight: 24
+                                radius: Math.min(4, theme.radius)
+                                color: repHov.hovered ? Qt.alpha(repChip.c, 0.22) : theme.darkerBackground
+                                border.width: 1
+                                border.color: Qt.alpha(repChip.c, 0.35)
+                                clip: true
 
-                                    HoverHandler { id: repHov }
-                                    RowLayout {
-                                        id: repRow
-                                        anchors.fill: parent
-                                        anchors.leftMargin: 6
-                                        anchors.rightMargin: 6
-                                        spacing: 4
+                                HoverHandler { id: repHov }
+                                RowLayout {
+                                    id: repRow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 7
+                                    anchors.rightMargin: 7
+                                    spacing: 4
 
-                                        Text {
-                                            text: "↻"
-                                            color: repChip.c
-                                            font.pixelSize: 11
-                                        }
-                                        Text {
-                                            Layout.fillWidth: true
-                                            text: {
-                                                void(translator.language)
-                                                return backend.formatAmount(modelData.cents) + " " + modelData.note
-                                            }
-                                            color: theme.lightForeground
-                                            font.pixelSize: 11
-                                            elide: Text.ElideRight
-                                        }
+                                    Text {
+                                        text: "↻"
+                                        color: repChip.c
+                                        font.pixelSize: 11
                                     }
-
-                                    MouseArea {
-                                        anchors.fill: parent
-                                        cursorShape: Qt.PointingHandCursor
-                                        onClicked: backend.addExpense(modelData.cents, modelData.note, modelData.category,
-                                                                      backend.selectedDateIso)
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: {
+                                            void(translator.language)
+                                            return backend.formatAmount(modelData.cents) + " " + modelData.note
+                                        }
+                                        color: theme.lightForeground
+                                        font.pixelSize: 11
+                                        elide: Text.ElideRight
                                     }
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: backend.addExpense(modelData.cents, modelData.note, modelData.category,
+                                                                  backend.selectedDateIso)
                                 }
                             }
                         }
@@ -1273,7 +1275,11 @@ ApplicationWindow {
                                     spacing: 8
 
                                     Repeater {
-                                        model: ["4.50 coffee", "28 groceries #food", "45/3 dinner"]
+                                        model: [
+                                            qsTr("4.50 coffee"),
+                                            qsTr("28 groceries #food"),
+                                            qsTr("45/3 dinner")
+                                        ]
                                         delegate: Rectangle {
                                             required property string modelData
                                             implicitWidth: exLbl.implicitWidth + 16

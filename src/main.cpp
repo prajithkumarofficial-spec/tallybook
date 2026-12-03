@@ -46,8 +46,18 @@ int main(int argc, char *argv[]) {
 
     Theme theme;
     Backend backend({}, std::make_unique<PortalFilePicker>());
+    if (!backend.appLanguage().isEmpty()) {
+        translator.setLanguageOverride(backend.appLanguage());
+        backend.refreshLocale();
+    } else {
+        const QString initialLang = translator.language().startsWith("de") ? QString("de") : QString("en");
+        translator.setLanguageOverride(initialLang);
+        backend.syncInitialLanguage(initialLang);
+        backend.refreshLocale();
+    }
 
     QQmlApplicationEngine engine;
+    QObject::connect(&backend, &Backend::languageChanged, &translator, &Translator::setLanguageOverride);
     QObject::connect(&translator, &Translator::changed, &backend, &Backend::refreshLocale);
     QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
     engine.rootContext()->setContextProperty("translator", &translator);

@@ -7,12 +7,9 @@
 #include <QTimer>
 #include <QTranslator>
 
-// Follows the language picked under Omarchy's Setup > Language. Catalogs are
-// flat JSON objects from English source text to translation, one per Omarchy
-// language code (i18n/da.json, i18n/pt-BR.json), so QML keeps plain
-// qsTr("Save") and C++ keeps tr("Save"). A counted string,
-// qsTr("%n expenses", "", count), maps to an object of plural forms keyed by
-// CLDR category ({"one": "%n udgift", "other": "%n udgifter"}).
+// Follows an explicit app language override (when selected in Settings) or
+// the language picked under Omarchy's Setup > Language, live. Catalogs are
+// flat JSON objects from English source text to translation (i18n/de.json).
 class Translator : public QTranslator {
     Q_OBJECT
     Q_PROPERTY(QString language READ language NOTIFY changed)
@@ -22,6 +19,9 @@ public:
                         QObject *parent = nullptr);
 
     QString language() const { return m_language; }
+    QString languageOverride() const { return m_overrideLanguage; }
+    Q_INVOKABLE void setLanguageOverride(const QString &language);
+
     bool isEmpty() const override { return m_strings.isEmpty(); }
     QString translate(const char *context, const char *sourceText, const char *disambiguation = nullptr,
                       int n = -1) const override;
@@ -38,6 +38,7 @@ private:
 
     QString m_languageFile;
     QString m_catalogDirectory;
+    QString m_overrideLanguage;
     QString m_language;
     QHash<QString, QJsonValue> m_strings;
     QFileSystemWatcher m_watcher;

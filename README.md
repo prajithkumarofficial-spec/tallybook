@@ -9,7 +9,7 @@ A native Omarchy desktop expense tracker built with C++ and Qt Quick. Log daily 
 - **Instant Quick-Entry Dock**: Type `14.50 coffee`, `coffee 14.50`, `45/3 dinner #food @yesterday`, or `(24 + 6) * 1.1 team lunch` with live parsed preview chips before you hit `Enter`.
 - **Daily, Weekly & Monthly Sums**: Dedicated hero summary cards for Today/Selected Day, Weekly Expense Sum (with 7-day sparkline & week-over-week comparison), and Monthly Expense Sum (with daily pace projection or optional budget gauge).
 - **Visual Pulse Rail**: Interactive 7-day velocity bar chart, clickable monthly spending heatmap calendar, and proportional category breakdown.
-- **Native Omarchy Integration**: Follows `~/.local/state/omarchy/current/theme/colors.toml` (dark or light), Hyprland `decoration:rounding`, and `~/.config/omarchy/language` live, uses `xdg-desktop-portal` for CSV export / CSV & JSON import, and saves atomically to `~/.local/share/tally/expenses.json`.
+- **Native Omarchy Integration**: Follows `~/.local/state/omarchy/current/theme/colors.toml` (dark or light mode and semantic category colors) and Hyprland `decoration:rounding` live, switches cleanly between **English** and **German (Deutsch)** inside Settings, uses `xdg-desktop-portal` for CSV export / CSV & JSON import, and saves atomically to `~/.local/share/tally/expenses.json`.
 - **Undoable & Keyboard-First**: Full undo/redo (`Ctrl+Z` / `Ctrl+Shift+Z`), inline row editing, quick-repeat chips, and a `?` shortcut overlay.
 
 ## Keyboard Shortcuts
@@ -26,7 +26,7 @@ A native Omarchy desktop expense tracker built with C++ and Qt Quick. Log daily 
 | `Delete` / `Backspace` | Delete selected expense |
 | `Ctrl+Z` / `Ctrl+Shift+Z` | Undo / Redo |
 | `Ctrl+E` / `Ctrl+O` | Export CSV / Import CSV or JSON |
-| `Ctrl+B` | Currency & monthly budget settings |
+| `Ctrl+,` / `Ctrl+B` | Settings (language, currency, budget, week start) |
 | `?` | Toggle keyboard shortcuts overlay |
 | `Q` / `Ctrl+Q` | Quit |
 | `Esc` | Cancel edit, clear filter, or drop input focus |

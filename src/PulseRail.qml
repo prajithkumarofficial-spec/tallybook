@@ -3,13 +3,26 @@ import QtQuick.Controls
 import QtQuick.Controls.Material
 import QtQuick.Layouts
 
-ColumnLayout {
+Item {
     id: rail
     required property var colorResolver
-    spacing: 10
 
     readonly property color panelBg: theme.darkBackground
     readonly property color panelBorder: Qt.alpha(theme.foreground, 0.08)
+
+    Flickable {
+        id: railScroll
+        anchors.fill: parent
+        contentWidth: width
+        contentHeight: Math.max(height, railCol.implicitHeight)
+        clip: true
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        ColumnLayout {
+            id: railCol
+            width: railScroll.width
+            height: railScroll.contentHeight
+            spacing: 10
 
     // 1. 7-Day Week Velocity Chart
     Rectangle {
@@ -393,6 +406,8 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
         }
     }
 }

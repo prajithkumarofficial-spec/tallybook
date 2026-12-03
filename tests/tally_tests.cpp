@@ -91,6 +91,19 @@ private slots:
         QCOMPARE(disambiguated.cents, 1850);
         QCOMPARE(disambiguated.note, QString("5 guys burger"));
 
+        const auto germanBakery = Backend::parseInput("4,50 Bäckerei", anchor);
+        QVERIFY(germanBakery.valid);
+        QCOMPARE(germanBakery.cents, 450);
+        QCOMPARE(germanBakery.note, QString("Bäckerei"));
+        QCOMPARE(germanBakery.category, QString("food"));
+
+        const auto germanTagAndDate = Backend::parseInput("18,90 Apotheke #gesundheit @gestern", anchor);
+        QVERIFY(germanTagAndDate.valid);
+        QCOMPARE(germanTagAndDate.cents, 1890);
+        QCOMPARE(germanTagAndDate.note, QString("Apotheke"));
+        QCOMPARE(germanTagAndDate.category, QString("health"));
+        QCOMPARE(germanTagAndDate.date, QDate::currentDate().addDays(-1));
+
         const auto invalid = Backend::parseInput("only words", anchor);
         QVERIFY(!invalid.valid);
     }
@@ -271,6 +284,9 @@ private slots:
         backend.selectDate("2026-12-04");
 
         QQmlApplicationEngine engine;
+        QObject::connect(&backend, &Backend::languageChanged, &translator, &Translator::setLanguageOverride);
+        QObject::connect(&translator, &Translator::changed, &backend, &Backend::refreshLocale);
+        QObject::connect(&translator, &Translator::changed, &engine, &QQmlEngine::retranslate);
         engine.rootContext()->setContextProperty("translator", &translator);
         engine.rootContext()->setContextProperty("theme", &theme);
         engine.rootContext()->setContextProperty("backend", &backend);
@@ -294,9 +310,32 @@ private slots:
         QCOMPARE(backend.weekSumCents(), 7200);
         QCOMPARE(backend.monthSumCents(), 7200);
 
+        // Switch live to German via Settings backend and verify translations + locale formatting.
+        QCoreApplication::installTranslator(&translator);
+        backend.updateSettings("€", 2, "600", false, "de");
+        QTest::qWait(40);
+        QCOMPARE(translator.language(), QString("de"));
+        QCOMPARE(backend.appLanguage(), QString("de"));
+        QCOMPARE(backend.categoryLabel("food"), QString("Essen"));
+        QCOMPARE(backend.formatEditableNumber(125050), QString("1250,50"));
+        QCOMPARE(backend.statusMessage(), QString("Einstellungen gespeichert"));
+
+        // Switch back live to English and verify persistence across reload.
+        backend.updateSettings("$", 2, "600", false, "en");
+        QTest::qWait(40);
+        QCOMPARE(translator.language(), QString("en"));
+        QCOMPARE(backend.categoryLabel("food"), QString("Food"));
+        QCOMPARE(backend.formatEditableNumber(125050), QString("1250.50"));
+
+        backend.updateSettings("€", 2, "600", false, "de");
+        Backend reloaded(dir.filePath("ui.json"));
+        QCOMPARE(reloaded.appLanguage(), QString("de"));
+        QCoreApplication::removeTranslator(&translator);
+        QLocale::setDefault(QLocale("en-US"));
+
         const QImage grab = window->grabWindow();
         QVERIFY(!grab.isNull());
-        QVERIFY(grab.width() >= 780);
+        QVERIFY(grab.width() >= 900);
     }
 
 private:

@@ -43,6 +43,7 @@ class Backend : public QObject {
     Q_PROPERTY(int currencyDecimals READ currencyDecimals NOTIFY stateChanged)
     Q_PROPERTY(qint64 monthlyBudgetCents READ monthlyBudgetCents NOTIFY stateChanged)
     Q_PROPERTY(bool weekStartsSunday READ weekStartsSunday NOTIFY stateChanged)
+    Q_PROPERTY(QString appLanguage READ appLanguage NOTIFY stateChanged)
 
     Q_PROPERTY(qint64 todaySumCents READ todaySumCents NOTIFY stateChanged)
     Q_PROPERTY(qint64 daySumCents READ daySumCents NOTIFY stateChanged)
@@ -100,6 +101,8 @@ public:
     int currencyDecimals() const { return m_currencyDecimals; }
     qint64 monthlyBudgetCents() const { return m_monthlyBudgetCents; }
     bool weekStartsSunday() const { return m_weekStartsSunday; }
+    QString appLanguage() const { return m_appLanguage; }
+    void syncInitialLanguage(const QString &language);
 
     qint64 todaySumCents() const;
     qint64 daySumCents() const;
@@ -138,6 +141,7 @@ public:
 
     Q_INVOKABLE QString formatAmount(qint64 cents) const;
     Q_INVOKABLE QString formatNumber(qint64 cents) const;
+    Q_INVOKABLE QString formatEditableNumber(qint64 cents) const;
     Q_INVOKABLE QString categoryLabel(const QString &categoryId) const;
     Q_INVOKABLE QString categoryColorKey(const QString &categoryId) const;
     Q_INVOKABLE QVariantMap previewInput(const QString &text, const QString &forcedCategory = "auto") const;
@@ -156,7 +160,8 @@ public:
     Q_INVOKABLE void stepWeek(int delta);
     Q_INVOKABLE void stepMonth(int delta);
     Q_INVOKABLE void updateSettings(const QString &currencySymbol, int currencyDecimals,
-                                    const QString &budgetExpr, bool weekStartsSunday);
+                                    const QString &budgetExpr, bool weekStartsSunday,
+                                    const QString &language = {});
 
     Q_INVOKABLE void undo();
     Q_INVOKABLE void redo();
@@ -184,6 +189,7 @@ public:
 signals:
     void stateChanged();
     void statusChanged();
+    void languageChanged(const QString &language);
 
 private:
     struct HistoryEntry {
@@ -219,6 +225,7 @@ private:
     int m_currencyDecimals = 2;
     qint64 m_monthlyBudgetCents = 0;
     bool m_weekStartsSunday = false;
+    QString m_appLanguage;
 
     QVariantList m_filteredExpenses;
     qint64 m_filteredSumCents = 0;

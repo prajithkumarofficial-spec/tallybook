@@ -19,7 +19,7 @@ Rectangle {
 
     Rectangle {
         anchors.centerIn: parent
-        width: Math.min(parent.width - 48, 680)
+        width: Math.min(parent.width - 48, 720)
         height: cardCol.implicitHeight + 44
         radius: theme.radius
         color: theme.background
@@ -70,7 +70,7 @@ Rectangle {
                         { key: "Del / Backspace", desc: qsTr("Delete selected expense") },
                         { key: "Ctrl+Z / Ctrl+Shift+Z", desc: qsTr("Undo / Redo") },
                         { key: "Ctrl+E / Ctrl+O", desc: qsTr("Export CSV / Import file") },
-                        { key: "Ctrl+B", desc: qsTr("Currency & monthly budget") },
+                        { key: "Ctrl+, / Ctrl+B", desc: qsTr("Settings (language, currency, budget)") },
                         { key: "? / Q", desc: qsTr("Toggle shortcuts / Quit") }
                     ]
                     delegate: RowLayout {

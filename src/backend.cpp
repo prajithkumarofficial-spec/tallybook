@@ -31,24 +31,38 @@ const QVector<CategoryMeta> &categoryCatalog() {
         {"food", QT_TRANSLATE_NOOP("Backend", "Food"), "green",
          {"coffee", "cafe", "tea", "espresso", "latte", "breakfast", "lunch", "dinner", "food",
           "grocery", "groceries", "pizza", "burger", "snack", "drink", "beer", "bar", "restaurant",
-          "bakery", "milk", "bread", "fruit", "veg", "meal", "takeout", "delivery", "sushi", "chai"}},
+          "bakery", "milk", "bread", "fruit", "veg", "meal", "takeout", "delivery", "sushi", "chai",
+          "kaffee", "tee", "frühstück", "mittagessen", "abendessen", "essen", "lebensmittel",
+          "supermarkt", "bäcker", "bäckerei", "brötchen", "brot", "milch", "obst", "gemüse",
+          "imbiss", "kantine", "lieferung", "bier", "getränk", "getränke", "rewe", "edeka", "aldi", "lidl"}},
         {"transport", QT_TRANSLATE_NOOP("Backend", "Transit"), "cyan",
          {"uber", "lyft", "ola", "taxi", "cab", "bus", "metro", "subway", "train", "rail",
           "fuel", "gas", "petrol", "diesel", "parking", "toll", "flight", "ticket", "bike", "scooter",
-          "transit", "commute", "auto", "rickshaw", "ferry"}},
+          "transit", "commute", "auto", "rickshaw", "ferry",
+          "bahn", "ubahn", "u-bahn", "sbahn", "s-bahn", "straßenbahn", "strassenbahn", "zug",
+          "fahrkarte", "deutschlandticket", "benzin", "tanken", "tankstelle", "parken", "parkhaus",
+          "maut", "flug", "fahrrad", "verkehr"}},
         {"home", QT_TRANSLATE_NOOP("Backend", "Home"), "blue",
          {"rent", "mortgage", "electric", "electricity", "power", "water", "internet", "wifi",
           "fiber", "phone", "mobile", "utility", "utilities", "repair", "cleaning", "laundry",
-          "furniture", "bill", "bills", "heating", "home"}},
+          "furniture", "bill", "bills", "heating", "home",
+          "miete", "strom", "wasser", "heizung", "wlan", "telefon", "handy", "mobilfunk",
+          "reparatur", "reinigung", "wäscherei", "möbel", "rechnung", "rundfunk", "wohnen"}},
         {"shopping", QT_TRANSLATE_NOOP("Backend", "Shop"), "magenta",
          {"amazon", "flipkart", "clothes", "shirt", "shoes", "jacket", "electronics", "gadget",
-          "gift", "order", "store", "shop", "shopping", "hardware", "bag", "watch", "gear"}},
+          "gift", "order", "store", "shop", "shopping", "hardware", "bag", "watch", "gear",
+          "kleidung", "hemd", "schuhe", "jacke", "elektronik", "geschenk", "bestellung",
+          "laden", "einkauf", "baumarkt", "tasche", "uhr"}},
         {"health", QT_TRANSLATE_NOOP("Backend", "Health"), "orange",
          {"pharmacy", "medicine", "meds", "doctor", "clinic", "dentist", "gym", "fitness",
-          "health", "hospital", "vitamin", "vitamins", "therapy", "checkup", "protein"}},
+          "health", "hospital", "vitamin", "vitamins", "therapy", "checkup", "protein",
+          "apotheke", "medizin", "medikamente", "arzt", "zahnarzt", "klinik", "krankenhaus",
+          "fitnessstudio", "gesundheit", "vitamine", "therapie"}},
         {"leisure", QT_TRANSLATE_NOOP("Backend", "Leisure"), "yellow",
          {"movie", "cinema", "game", "steam", "book", "books", "spotify", "netflix", "music",
-          "concert", "trip", "hotel", "hobby", "club", "museum", "show", "streaming", "fun"}},
+          "concert", "trip", "hotel", "hobby", "club", "museum", "show", "streaming", "fun",
+          "kino", "spiel", "spiele", "buch", "bücher", "musik", "konzert", "reise", "urlaub",
+          "ausflug", "theater", "freizeit"}},
         {"other", QT_TRANSLATE_NOOP("Backend", "Other"), "accent", {}}
     };
     return catalog;
@@ -216,11 +230,11 @@ bool looksDecimalOrMath(const QString &token) {
 
 QDate resolveDateTag(const QString &tag, const QDate &anchor) {
     const QString lower = tag.toLower();
-    if (lower == "today" || lower == "tod")
+    if (lower == "today" || lower == "tod" || lower == "heute")
         return QDate::currentDate();
-    if (lower == "yesterday" || lower == "yest")
+    if (lower == "yesterday" || lower == "yest" || lower == "gestern")
         return QDate::currentDate().addDays(-1);
-    if (lower == "tomorrow" || lower == "tom")
+    if (lower == "tomorrow" || lower == "tom" || lower == "morgen")
         return QDate::currentDate().addDays(1);
 
     const QDate iso = QDate::fromString(tag, Qt::ISODate);
@@ -228,9 +242,13 @@ QDate resolveDateTag(const QString &tag, const QDate &anchor) {
         return iso;
 
     static const QHash<QString, int> weekdays = {
-        {"mon", 1}, {"monday", 1}, {"tue", 2}, {"tuesday", 2}, {"wed", 3}, {"wednesday", 3},
-        {"thu", 4}, {"thursday", 4}, {"fri", 5}, {"friday", 5}, {"sat", 6}, {"saturday", 6},
-        {"sun", 7}, {"sunday", 7}
+        {"mon", 1}, {"monday", 1}, {"mo", 1}, {"montag", 1},
+        {"tue", 2}, {"tuesday", 2}, {"di", 2}, {"dienstag", 2},
+        {"wed", 3}, {"wednesday", 3}, {"mi", 3}, {"mittwoch", 3},
+        {"thu", 4}, {"thursday", 4}, {"do", 4}, {"donnerstag", 4},
+        {"fri", 5}, {"friday", 5}, {"fr", 5}, {"freitag", 5},
+        {"sat", 6}, {"saturday", 6}, {"sa", 6}, {"samstag", 6},
+        {"sun", 7}, {"sunday", 7}, {"so", 7}, {"sonntag", 7}
     };
     if (weekdays.contains(lower)) {
         const int target = weekdays.value(lower);
@@ -302,12 +320,13 @@ QString Backend::selectedDateLabel() const {
     const QDate today = QDate::currentDate();
     const QLocale loc;
     const QString formatted = loc.toString(m_selectedDate, QLocale::ShortFormat);
+    const QString shortPattern = tr("ddd, MMM d");
     if (m_selectedDate == today)
-        return tr("Today · %1").arg(loc.toString(m_selectedDate, "ddd, MMM d"));
+        return tr("Today · %1").arg(loc.toString(m_selectedDate, shortPattern));
     if (m_selectedDate == today.addDays(-1))
-        return tr("Yesterday · %1").arg(loc.toString(m_selectedDate, "ddd, MMM d"));
+        return tr("Yesterday · %1").arg(loc.toString(m_selectedDate, shortPattern));
     if (m_selectedDate.year() == today.year())
-        return loc.toString(m_selectedDate, "ddd, MMM d");
+        return loc.toString(m_selectedDate, shortPattern);
     return formatted;
 }
 
@@ -397,9 +416,10 @@ QString Backend::weekRangeLabel() const {
     const QDate start = weekStartFor(m_selectedDate);
     const QDate end = start.addDays(6);
     const QLocale loc;
-    if (start.month() == end.month())
-        return QString("%1 – %2").arg(loc.toString(start, "MMM d"), loc.toString(end, "d"));
-    return QString("%1 – %2").arg(loc.toString(start, "MMM d"), loc.toString(end, "MMM d"));
+    const QString pattern = tr("MMM d");
+    if (start.month() == end.month() && pattern == "MMM d")
+        return QString("%1 – %2").arg(loc.toString(start, pattern), loc.toString(end, "d"));
+    return QString("%1 – %2").arg(loc.toString(start, pattern), loc.toString(end, pattern));
 }
 
 qint64 Backend::monthSumCents() const {
@@ -493,6 +513,13 @@ QString Backend::formatNumber(qint64 cents) const {
     return loc.toString(major, 'f', m_currencyDecimals);
 }
 
+QString Backend::formatEditableNumber(qint64 cents) const {
+    QLocale loc;
+    loc.setNumberOptions(loc.numberOptions() | QLocale::OmitGroupSeparator);
+    const double major = static_cast<double>(cents) / 100.0;
+    return loc.toString(major, 'f', m_currencyDecimals);
+}
+
 QString Backend::formatAmount(qint64 cents) const {
     const bool negative = cents < 0;
     const qint64 absCents = negative ? -cents : cents;
@@ -504,26 +531,32 @@ QString Backend::formatAmount(qint64 cents) const {
 
 QString Backend::normalizeCategory(const QString &token) {
     const QString t = token.trimmed().toLower();
-    if (t == "food" || t == "drink" || t == "drinks" || t == "groceries" || t == "eat")
+    if (t == "food" || t == "drink" || t == "drinks" || t == "groceries" || t == "eat" ||
+        t == "essen" || t == "lebensmittel" || t == "nahrung" || t == "trinken")
         return "food";
-    if (t == "transport" || t == "transit" || t == "travel" || t == "commute" || t == "car")
+    if (t == "transport" || t == "transit" || t == "travel" || t == "commute" || t == "car" ||
+        t == "verkehr" || t == "fahrt" || t == "bahn" || t == "öpnv" || t == "auto")
         return "transport";
-    if (t == "home" || t == "bills" || t == "bill" || t == "rent" || t == "utilities")
+    if (t == "home" || t == "bills" || t == "bill" || t == "rent" || t == "utilities" ||
+        t == "wohnen" || t == "miete" || t == "zuhause" || t == "nebenkosten" || t == "rechnung")
         return "home";
-    if (t == "shopping" || t == "shop" || t == "gear")
+    if (t == "shopping" || t == "shop" || t == "gear" || t == "einkauf" || t == "einkaufen")
         return "shopping";
-    if (t == "health" || t == "med" || t == "medical" || t == "gym")
+    if (t == "health" || t == "med" || t == "medical" || t == "gym" ||
+        t == "gesundheit" || t == "apotheke" || t == "arzt" || t == "medizin")
         return "health";
-    if (t == "leisure" || t == "fun" || t == "entertainment" || t == "media")
+    if (t == "leisure" || t == "fun" || t == "entertainment" || t == "media" ||
+        t == "freizeit" || t == "spaß" || t == "spass" || t == "kultur" || t == "urlaub")
         return "leisure";
-    if (t == "other" || t == "misc")
+    if (t == "other" || t == "misc" || t == "sonstiges" || t == "sonstige" || t == "anderes")
         return "other";
     return {};
 }
 
 QString Backend::detectCategoryFromText(const QString &text) {
     const QString lower = text.toLower();
-    const QStringList words = lower.split(QRegularExpression(R"re([^a-z0-9]+)re"), Qt::SkipEmptyParts);
+    static const QRegularExpression wordSplit(R"re([^\p{L}\p{N}-]+)re", QRegularExpression::UseUnicodePropertiesOption);
+    const QStringList words = lower.split(wordSplit, Qt::SkipEmptyParts);
     for (const auto &meta : categoryCatalog()) {
         for (const QString &kw : meta.keywords) {
             if (words.contains(kw) || lower.contains(kw))
@@ -831,8 +864,15 @@ void Backend::stepMonth(int delta) {
     emit stateChanged();
 }
 
+void Backend::syncInitialLanguage(const QString &language) {
+    if (!m_appLanguage.isEmpty())
+        return;
+    m_appLanguage = (language == "de") ? QString("de") : QString("en");
+}
+
 void Backend::updateSettings(const QString &currencySymbol, int currencyDecimals,
-                             const QString &budgetExpr, bool weekStartsSunday) {
+                             const QString &budgetExpr, bool weekStartsSunday,
+                             const QString &language) {
     const QString sym = currencySymbol.trimmed().isEmpty() ? QString("$") : currencySymbol.trimmed().left(6);
     const int decimals = qBound(0, currencyDecimals, 2);
 
@@ -845,12 +885,25 @@ void Backend::updateSettings(const QString &currencySymbol, int currencyDecimals
         }
     }
 
+    bool langChanged = false;
+    if (!language.trimmed().isEmpty()) {
+        const QString normalizedLang = (language.trimmed() == "de") ? QString("de") : QString("en");
+        if (normalizedLang != m_appLanguage) {
+            m_appLanguage = normalizedLang;
+            langChanged = true;
+        }
+    }
+
     m_currencySymbol = sym;
     m_currencyDecimals = decimals;
     m_monthlyBudgetCents = budget;
     m_weekStartsSunday = weekStartsSunday;
+
     QString err;
-    if (!saveToDisk(&err))
+    const bool saved = saveToDisk(&err);
+    if (langChanged)
+        emit languageChanged(m_appLanguage);
+    if (!saved)
         setStatus(err, true);
     else
         setStatus(tr("Saved settings"), false);
@@ -1151,6 +1204,9 @@ bool Backend::loadFromDisk() {
         m_currencyDecimals = qBound(0, settings.value("currencyDecimals").toInt(2), 2);
         m_monthlyBudgetCents = qMax<qint64>(0, settings.value("monthlyBudgetCents").toInteger(0));
         m_weekStartsSunday = settings.value("weekStartsSunday").toBool(false);
+        const QString lang = settings.value("language").toString();
+        if (lang == "en" || lang == "de")
+            m_appLanguage = lang;
     }
 
     m_expenses.clear();
@@ -1189,6 +1245,8 @@ bool Backend::saveToDisk(QString *errorOut) {
     settings["currencyDecimals"] = m_currencyDecimals;
     settings["monthlyBudgetCents"] = m_monthlyBudgetCents;
     settings["weekStartsSunday"] = m_weekStartsSunday;
+    if (!m_appLanguage.isEmpty())
+        settings["language"] = m_appLanguage;
 
     QJsonArray arr;
     for (const auto &e : m_expenses) {
@@ -1243,13 +1301,14 @@ void Backend::pushMutation(const QString &label, QVector<Expense> nextExpenses) 
 QString Backend::formatDayGroupHeader(const QDate &date) const {
     const QDate today = QDate::currentDate();
     const QLocale loc;
+    const QString shortPattern = tr("ddd, MMM d");
     if (date == today)
-        return tr("Today — %1").arg(loc.toString(date, "ddd, MMM d"));
+        return tr("Today — %1").arg(loc.toString(date, shortPattern));
     if (date == today.addDays(-1))
-        return tr("Yesterday — %1").arg(loc.toString(date, "ddd, MMM d"));
+        return tr("Yesterday — %1").arg(loc.toString(date, shortPattern));
     if (date.year() == today.year())
-        return loc.toString(date, "dddd — MMM d");
-    return loc.toString(date, "dddd — MMM d, yyyy");
+        return loc.toString(date, tr("dddd — MMM d"));
+    return loc.toString(date, tr("dddd — MMM d, yyyy"));
 }
 
 void Backend::rebuildDerived() {
@@ -1310,7 +1369,7 @@ void Backend::rebuildDerived() {
         row["isNewDayGroup"] = (e.date != prevDate);
         row["daySubtotalCents"] = filteredDaySums.value(e.date);
         row["cents"] = e.cents;
-        row["editNumber"] = QString::number(static_cast<double>(e.cents) / 100.0, 'f', m_currencyDecimals);
+        row["editNumber"] = formatEditableNumber(e.cents);
         row["note"] = e.note;
         row["category"] = e.category;
         row["categoryLabel"] = categoryLabel(e.category);
