@@ -468,6 +468,69 @@ Rectangle {
                             }
                         }
                     }
+
+                    // Plain-text CSV & Markdown backup info
+                    Rectangle {
+                        Layout.fillWidth: true
+                        implicitHeight: backupRow.implicitHeight + 18
+                        radius: Math.min(6, theme.radius)
+                        color: theme.darkerBackground
+                        border.width: 1
+                        border.color: Qt.alpha(theme.foreground, 0.1)
+
+                        RowLayout {
+                            id: backupRow
+                            anchors.fill: parent
+                            anchors.margins: 10
+                            spacing: 10
+
+                            ColumnLayout {
+                                Layout.fillWidth: true
+                                spacing: 2
+
+                                Text {
+                                    text: qsTr("Markdown Ledger")
+                                    color: theme.lightForeground
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                }
+
+                                Text {
+                                    Layout.fillWidth: true
+                                    text: backend.markdownBackupPath
+                                    color: theme.darkForeground
+                                    font.pixelSize: 11
+                                    font.family: "JetBrainsMono Nerd Font"
+                                    elide: Text.ElideMiddle
+                                }
+                            }
+
+                            Rectangle {
+                                implicitWidth: openDirTxt.implicitWidth + 18
+                                height: 30
+                                radius: Math.min(4, theme.radius)
+                                color: openDirHov.hovered ? Qt.alpha(theme.accent, 0.2) : theme.darkBackground
+                                border.width: 1
+                                border.color: openDirHov.hovered ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                                HoverHandler { id: openDirHov }
+
+                                Text {
+                                    id: openDirTxt
+                                    anchors.centerIn: parent
+                                    text: qsTr("Open Folder")
+                                    color: openDirHov.hovered ? theme.accent : theme.foreground
+                                    font.pixelSize: 12
+                                    font.weight: Font.Medium
+                                }
+
+                                MouseArea {
+                                    anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                                    onClicked: backend.openReadableFolder()
+                                }
+                            }
+                        }
+                    }
                 }
 
                 // ── Tab 2: Custom Tags ─────────────────────────────────────────

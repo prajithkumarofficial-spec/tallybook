@@ -308,9 +308,82 @@ private slots:
         QCOMPARE(runCliCommand({"tally", "list", "--period", "week", "--date", "2026-12-04", "--json"}, dataFile), 0);
         QCOMPARE(runCliCommand({"tally", "export", dir.filePath("out.csv"), "--json"}, dataFile), 0);
         QVERIFY(QFile::exists(dir.filePath("out.csv")));
+        QCOMPARE(runCliCommand({"tally", "export", dir.filePath("out.md"), "--json"}, dataFile), 0);
+        QVERIFY(QFile::exists(dir.filePath("out.md")));
         QCOMPARE(runCliCommand({"tally", "skill", "install", "--json"}, dataFile, skillFile), 0);
         QVERIFY(QFile::exists(skillFile));
         QCOMPARE(runCliCommand({"tally", "add", "invalid"}, dataFile), 1);
+    }
+
+    void mirrorsToMarkdownAndRecoversFromJsonLoss()
+    {
+        QTemporaryDir dir;
+        const QString jsonPath = dir.filePath("expenses.json");
+        const QString csvPath = dir.filePath("expenses.csv");
+        const QString mdPath = dir.filePath("expenses.md");
+
+        {
+            Backend backend(jsonPath);
+            backend.updateSettings("₹", 2, "2000", false, "en");
+            QVERIFY(backend.addTag("Gear", "orange"));
+            QVERIFY(backend.addExpense(12500, "Keyboard | Switch", "gear", "2026-12-03"));
+            QVERIFY(backend.addExpense(4000, "Lassi", "food", "2026-12-04"));
+
+            // Only the single Markdown ledger is written automatically (no automatic CSV file).
+            QVERIFY(!QFile::exists(csvPath));
+            QVERIFY(QFile::exists(mdPath));
+
+            QFile mdFile(mdPath);
+            QVERIFY(mdFile.open(QIODevice::ReadOnly));
+            const QString mdText = QString::fromUtf8(mdFile.readAll());
+            QVERIFY(mdText.contains("# Tally Expenses"));
+            QVERIFY(mdText.contains("## Monthly Summary"));
+            QVERIFY(mdText.contains("## Weekly Summary"));
+            QVERIFY(mdText.contains("## Category Breakdown"));
+            QVERIFY(mdText.contains("## Daily Expenses"));
+            QVERIFY(mdText.contains("2026-11-30 .. 2026-12-06"));
+            QVERIFY(mdText.contains("Keyboard \\| Switch"));
+            QVERIFY(mdText.contains("Lassi"));
+            QVERIFY(mdText.contains(QChar(0x2588)));
+
+            // Deleting an expense also updates Markdown immediately.
+            const QString lassiId = backend.rawExpenses().last().id;
+            QVERIFY(backend.deleteExpense(lassiId));
+            QFile mdAfterDelete(mdPath);
+            QVERIFY(mdAfterDelete.open(QIODevice::ReadOnly));
+            QVERIFY(!QString::fromUtf8(mdAfterDelete.readAll()).contains("Lassi"));
+
+            backend.undo();
+            QFile mdAfterUndo(mdPath);
+            QVERIFY(mdAfterUndo.open(QIODevice::ReadOnly));
+            QVERIFY(QString::fromUtf8(mdAfterUndo.readAll()).contains("Lassi"));
+        }
+
+        // Case 1: Primary JSON file deleted -> recovers expenses, custom tag, and currency from Markdown.
+        QVERIFY(QFile::remove(jsonPath));
+        {
+            Backend recovered(jsonPath);
+            QCOMPARE(recovered.totalCount(), 2);
+            QCOMPARE(recovered.currencySymbol(), QString("₹"));
+            QVERIFY(!recovered.resolveTag("gear").isEmpty());
+            recovered.selectDate("2026-12-03");
+            QCOMPARE(recovered.daySumCents(), 12500);
+            QCOMPARE(recovered.rawExpenses().first().note, QString("Lassi"));
+            QVERIFY(QFile::exists(jsonPath));
+        }
+
+        // Case 2: Primary JSON file corrupted -> preserves .corrupt backup and recovers from Markdown.
+        write(jsonPath, "{broken json!!!");
+        {
+            Backend recovered(jsonPath);
+            QCOMPARE(recovered.totalCount(), 2);
+            QVERIFY(QDir(dir.path()).entryList({"expenses.json.corrupt.*"}, QDir::Files).size() == 1);
+        }
+
+        // Case 3: Importing a Markdown ledger via importFromFile works too.
+        Backend target(dir.filePath("import_target.json"));
+        QCOMPARE(target.importFromFile(mdPath), 2);
+        QCOMPARE(target.totalCount(), 2);
     }
 
     void qmlLoadsAndRendersCleanlyOffscreen()

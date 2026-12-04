@@ -89,6 +89,8 @@ class Backend : public QObject {
     Q_PROPERTY(QString redoLabel READ redoLabel NOTIFY stateChanged)
     Q_PROPERTY(QString statusMessage READ statusMessage NOTIFY statusChanged)
     Q_PROPERTY(bool statusIsError READ statusIsError NOTIFY statusChanged)
+    Q_PROPERTY(QString readableDirPath READ readableDirPath CONSTANT)
+    Q_PROPERTY(QString markdownBackupPath READ markdownBackupPath CONSTANT)
 
 public:
     explicit Backend(const QString &dataFilePath = {}, std::unique_ptr<FilePicker> filePicker = nullptr,
@@ -96,6 +98,7 @@ public:
     ~Backend() override;
 
     static QString defaultDataFilePath();
+    static QString defaultReadableDir();
     static QVector<TagDef> defaultTags();
 
     QString selectedDateIso() const { return m_selectedDate.toString(Qt::ISODate); }
@@ -182,12 +185,15 @@ public:
     Q_INVOKABLE void redo();
     Q_INVOKABLE void exportCsvViaPortal();
     Q_INVOKABLE void importViaPortal();
+    Q_INVOKABLE void openReadableFolder() const;
     Q_INVOKABLE void clearStatus();
     Q_INVOKABLE void refreshLocale();
 
     // Synchronous APIs used by CLI and unit tests.
     bool exportCsvToFile(const QString &filePath, const QString &scope = "all", QString *errorOut = nullptr) const;
     QString exportCsvString(const QString &scope = "all") const;
+    bool exportMarkdownToFile(const QString &filePath, const QString &scope = "all", QString *errorOut = nullptr) const;
+    QString exportMarkdownString(const QString &scope = "all") const;
     int importFromFile(const QString &filePath, QString *errorOut = nullptr);
     QVariantMap summaryForDate(const QDate &date) const;
     QVariantList listForScope(const QString &scope, const QDate &anchorDate) const;
@@ -203,6 +209,8 @@ public:
     static QString resolveTagInList(const QString &token, const QVector<TagDef> &tags);
 
     QString dataFilePath() const { return m_dataFilePath; }
+    QString readableDirPath() const { return m_readableDir; }
+    QString markdownBackupPath() const;
     const QVector<Expense> &rawExpenses() const { return m_expenses; }
     const QVector<TagDef> &tags() const { return m_tags; }
 
@@ -220,10 +228,14 @@ private:
 
     QDate weekStartFor(const QDate &date) const;
     QDate weekEndFor(const QDate &date) const;
+    QVector<Expense> expensesForScope(const QString &scope, const QDate &anchorDate) const;
     qint64 sumRange(const QDate &from, const QDate &to, int *countOut = nullptr) const;
     QString formatDayGroupHeader(const QDate &date) const;
     QString tagDisplayName(const TagDef &tag) const;
 
+    bool parseCsvBytes(const QByteArray &raw, QVector<Expense> *out) const;
+    bool parseMarkdownBytes(const QByteArray &raw, QVector<Expense> *out, QString *currencyOut = nullptr) const;
+    bool syncReadableFile(QString *errorOut = nullptr) const;
     bool loadFromDisk();
     bool saveToDisk(QString *errorOut = nullptr);
     void pushMutation(const QString &label, QVector<Expense> nextExpenses);
@@ -231,6 +243,8 @@ private:
     void setStatus(const QString &message, bool isError = false);
 
     QString m_dataFilePath;
+    QString m_readableDir;
+    QString m_readableBaseName = "expenses";
     std::unique_ptr<FilePicker> m_filePicker;
 
     QVector<TagDef> m_tags;

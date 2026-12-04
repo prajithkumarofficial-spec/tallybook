@@ -33,7 +33,7 @@ void printHelp() {
         << "  tally add <expr> [options]            Add an expense (e.g. \"14.50 coffee\")\n"
         << "  tally summary [options]               Show daily, weekly, and monthly sums\n"
         << "  tally list [options]                  List expenses\n"
-        << "  tally export [file.csv] [options]     Export expenses as CSV\n"
+        << "  tally export [file.csv|file.md] [opt] Export expenses as CSV or Markdown\n"
         << "  tally skill install                   Install the agent skill to ~/.agents/skills/tally/\n\n"
         << "Options:\n"
         << "  --date YYYY-MM-DD                     Anchor date (default: today)\n"
@@ -63,7 +63,7 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
     }
     if (cmd == "-v" || cmd == "--version" || cmd == "version") {
         QTextStream out(stdout);
-        out << "tally 0.1.0\n";
+        out << "tally 0.2.0\n";
         return 0;
     }
 
@@ -240,8 +240,12 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
             return 0;
         }
         const QString target = positionals.first();
+        const bool isMd = target.endsWith(".md", Qt::CaseInsensitive) ||
+                          target.endsWith(".markdown", Qt::CaseInsensitive);
         QString err;
-        if (!backend.exportCsvToFile(target, scope, &err)) {
+        const bool ok = isMd ? backend.exportMarkdownToFile(target, scope, &err)
+                             : backend.exportCsvToFile(target, scope, &err);
+        if (!ok) {
             printErr(err, json);
             return 1;
         }

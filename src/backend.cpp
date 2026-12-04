@@ -3,6 +3,7 @@
 
 #include <QCoreApplication>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -11,9 +12,11 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QMap>
 #include <QRegularExpression>
 #include <QSaveFile>
 #include <QStandardPaths>
+#include <QUrl>
 #include <QUuid>
 #include <algorithm>
 #include <cmath>
@@ -288,6 +291,79 @@ QStringList parseCsvLine(const QString &line) {
     return fields;
 }
 
+QString markdownCellEscape(QString value) {
+    value.replace('\r', ' ');
+    value.replace('\n', ' ');
+    value.replace('|', "\\|");
+    return value.trimmed();
+}
+
+QStringList splitMarkdownRow(const QString &line) {
+    QString s = line.trimmed();
+    if (s.startsWith('|'))
+        s.remove(0, 1);
+    if (s.endsWith('|') && !s.endsWith("\\|"))
+        s.chop(1);
+
+    QStringList cols;
+    QString current;
+    for (int i = 0; i < s.size(); ++i) {
+        const QChar ch = s.at(i);
+        if (ch == '\\' && i + 1 < s.size() && s.at(i + 1) == '|') {
+            current.append('|');
+            ++i;
+        } else if (ch == '|') {
+            cols.append(current.trimmed());
+            current.clear();
+        } else {
+            current.append(ch);
+        }
+    }
+    cols.append(current.trimmed());
+    return cols;
+}
+
+bool isMarkdownSeparatorRow(const QStringList &cols) {
+    if (cols.isEmpty())
+        return false;
+    static const QRegularExpression sepRe(R"re(^:?-{3,}:?$)re");
+    for (const QString &c : cols) {
+        if (!sepRe.match(c.trimmed()).hasMatch())
+            return false;
+    }
+    return true;
+}
+
+QString makeAsciiBar(qint64 value, qint64 maxValue, int width = 12) {
+    if (value <= 0 || maxValue <= 0)
+        return QString(width, QChar(0x2591));
+    int filled = static_cast<int>(std::llround((static_cast<double>(value) / static_cast<double>(maxValue)) * width));
+    filled = qBound(1, filled, width);
+    return QString(filled, QChar(0x2588)) + QString(width - filled, QChar(0x2591));
+}
+
+bool writeTextAtomically(const QString &filePath, const QByteArray &bytes, QString *errorOut) {
+    const QString dirPath = QFileInfo(filePath).absolutePath();
+    if (!QDir().mkpath(dirPath)) {
+        if (errorOut)
+            *errorOut = Backend::tr("Could not create data folder %1").arg(dirPath);
+        return false;
+    }
+    QSaveFile file(filePath);
+    if (!file.open(QIODevice::WriteOnly)) {
+        if (errorOut)
+            *errorOut = Backend::tr("Cannot write %1").arg(filePath);
+        return false;
+    }
+    file.write(bytes);
+    if (!file.commit()) {
+        if (errorOut)
+            *errorOut = Backend::tr("Failed to save %1").arg(filePath);
+        return false;
+    }
+    return true;
+}
+
 } // namespace
 
 Backend::Backend(const QString &dataFilePath, std::unique_ptr<FilePicker> filePicker, QObject *parent)
@@ -296,6 +372,14 @@ Backend::Backend(const QString &dataFilePath, std::unique_ptr<FilePicker> filePi
       m_filePicker(std::move(filePicker)),
       m_tags(defaultTags()) {
     Q_UNUSED(kDefaultTagLabels);
+    if (dataFilePath.isEmpty()) {
+        m_readableDir = defaultReadableDir();
+        m_readableBaseName = "expenses";
+    } else {
+        const QFileInfo fi(m_dataFilePath);
+        m_readableDir = fi.absolutePath();
+        m_readableBaseName = fi.completeBaseName().isEmpty() ? QString("expenses") : fi.completeBaseName();
+    }
     loadFromDisk();
     rebuildDerived();
 }
@@ -304,6 +388,17 @@ Backend::~Backend() = default;
 
 QString Backend::defaultDataFilePath() {
     return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/tally/expenses.json";
+}
+
+QString Backend::defaultReadableDir() {
+    QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (docs.isEmpty())
+        docs = QDir::homePath() + "/Documents";
+    return docs + "/Tally";
+}
+
+QString Backend::markdownBackupPath() const {
+    return m_readableDir + "/" + m_readableBaseName + ".md";
 }
 
 QVector<TagDef> Backend::defaultTags() {
@@ -1099,7 +1194,7 @@ void Backend::importViaPortal() {
         setStatus(tr("File picker unavailable"), true);
         return;
     }
-    m_filePicker->openFile(tr("Import Expenses (CSV or JSON)"), {"*.csv", "*.json"}, [this](const QString &path) {
+    m_filePicker->openFile(tr("Import Expenses (CSV, Markdown, or JSON)"), {"*.csv", "*.md", "*.json"}, [this](const QString &path) {
         if (path.isEmpty())
             return;
         QString err;
@@ -1109,6 +1204,11 @@ void Backend::importViaPortal() {
         else
             setStatus(err, true);
     });
+}
+
+void Backend::openReadableFolder() const {
+    QDir().mkpath(m_readableDir);
+    QDesktopServices::openUrl(QUrl::fromLocalFile(m_readableDir));
 }
 
 void Backend::clearStatus() {
@@ -1124,15 +1224,16 @@ void Backend::refreshLocale() {
     emit stateChanged();
 }
 
-QString Backend::exportCsvString(const QString &scope) const {
-    QVector<Expense> items;
-    const QDate wStart = weekStartFor(m_selectedDate);
+QVector<Expense> Backend::expensesForScope(const QString &scope, const QDate &anchorDate) const {
+    const QDate anchor = anchorDate.isValid() ? anchorDate : QDate::currentDate();
+    const QDate wStart = weekStartFor(anchor);
     const QDate wEnd = wStart.addDays(6);
-    const QDate mStart(m_selectedDate.year(), m_selectedDate.month(), 1);
-    const QDate mEnd(m_selectedDate.year(), m_selectedDate.month(), m_selectedDate.daysInMonth());
+    const QDate mStart(anchor.year(), anchor.month(), 1);
+    const QDate mEnd(anchor.year(), anchor.month(), anchor.daysInMonth());
 
+    QVector<Expense> items;
     for (const auto &e : m_expenses) {
-        if (scope == "day" && e.date != m_selectedDate)
+        if (scope == "day" && e.date != anchor)
             continue;
         if (scope == "week" && (e.date < wStart || e.date > wEnd))
             continue;
@@ -1146,6 +1247,11 @@ QString Backend::exportCsvString(const QString &scope) const {
             return a.date > b.date;
         return a.createdAt > b.createdAt;
     });
+    return items;
+}
+
+QString Backend::exportCsvString(const QString &scope) const {
+    const QVector<Expense> items = expensesForScope(scope, m_selectedDate);
 
     QString csv = "date,category,amount,currency,note\n";
     for (const auto &e : items) {
@@ -1158,21 +1264,247 @@ QString Backend::exportCsvString(const QString &scope) const {
 }
 
 bool Backend::exportCsvToFile(const QString &filePath, const QString &scope, QString *errorOut) const {
-    const QString dirPath = QFileInfo(filePath).absolutePath();
-    QDir().mkpath(dirPath);
-    QSaveFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)) {
-        if (errorOut)
-            *errorOut = tr("Cannot write %1").arg(filePath);
-        return false;
+    return writeTextAtomically(filePath, exportCsvString(scope).toUtf8(), errorOut);
+}
+
+QString Backend::exportMarkdownString(const QString &scope) const {
+    const QVector<Expense> items = expensesForScope(scope, m_selectedDate);
+
+    qint64 grandTotalCents = 0;
+    QMap<QString, QPair<int, qint64>> monthTotals;
+    QMap<QDate, QPair<int, qint64>> weekTotals;
+    QHash<QString, QPair<int, qint64>> categoryTotals;
+    QHash<QDate, QPair<int, qint64>> dayTotals;
+    for (const auto &e : items) {
+        grandTotalCents += e.cents;
+        auto &mEntry = monthTotals[e.date.toString("yyyy-MM")];
+        mEntry.first += 1;
+        mEntry.second += e.cents;
+
+        auto &wEntry = weekTotals[weekStartFor(e.date)];
+        wEntry.first += 1;
+        wEntry.second += e.cents;
+
+        auto &cEntry = categoryTotals[e.category];
+        cEntry.first += 1;
+        cEntry.second += e.cents;
+
+        auto &dEntry = dayTotals[e.date];
+        dEntry.first += 1;
+        dEntry.second += e.cents;
     }
-    file.write(exportCsvString(scope).toUtf8());
-    if (!file.commit()) {
-        if (errorOut)
-            *errorOut = tr("Failed to save %1").arg(filePath);
-        return false;
+
+    QString md;
+    md += "# " + tr("Tally Expenses") + "\n\n";
+    QString meta = QString("> %1 · %2: %3 · %4: %5 · %6: %7")
+                       .arg(tr("Updated: %1").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm")),
+                            tr("Currency"), markdownCellEscape(m_currencySymbol),
+                            tr("Entries"), QString::number(items.size()),
+                            tr("Total"), markdownCellEscape(formatAmount(grandTotalCents)));
+    if (m_monthlyBudgetCents > 0) {
+        meta += QString(" · %1: %2").arg(tr("Budget"), markdownCellEscape(formatAmount(m_monthlyBudgetCents)));
     }
-    return true;
+    md += meta + "\n\n";
+
+    if (items.isEmpty()) {
+        md += "_" + tr("No expenses recorded yet.") + "_\n";
+        return md;
+    }
+
+    // Monthly totals + graph
+    qint64 maxMonthCents = 0;
+    for (auto it = monthTotals.constBegin(); it != monthTotals.constEnd(); ++it)
+        maxMonthCents = qMax(maxMonthCents, it.value().second);
+
+    md += "## " + tr("Monthly Summary") + "\n\n";
+    md += QString("| %1 | %2 | %3 | %4 |\n| --- | ---: | ---: | --- |\n")
+              .arg(tr("Month"), tr("Entries"), tr("Total"), tr("Graph"));
+    const QStringList monthKeys = monthTotals.keys();
+    for (int i = monthKeys.size() - 1; i >= 0; --i) {
+        const QString &month = monthKeys.at(i);
+        const auto &stat = monthTotals.value(month);
+        md += QString("| %1 | %2 | %3 | `%4` |\n")
+                  .arg(month, QString::number(stat.first), markdownCellEscape(formatAmount(stat.second)),
+                       makeAsciiBar(stat.second, maxMonthCents));
+    }
+
+    // Weekly totals + graph
+    qint64 maxWeekCents = 0;
+    for (auto it = weekTotals.constBegin(); it != weekTotals.constEnd(); ++it)
+        maxWeekCents = qMax(maxWeekCents, it.value().second);
+
+    md += "\n## " + tr("Weekly Summary") + "\n\n";
+    md += QString("| %1 | %2 | %3 | %4 |\n| --- | ---: | ---: | --- |\n")
+              .arg(tr("Week"), tr("Entries"), tr("Total"), tr("Graph"));
+    const QList<QDate> weekKeys = weekTotals.keys();
+    for (int i = weekKeys.size() - 1; i >= 0; --i) {
+        const QDate wStart = weekKeys.at(i);
+        const QDate wEnd = wStart.addDays(6);
+        const auto &stat = weekTotals.value(wStart);
+        md += QString("| %1 .. %2 | %3 | %4 | `%5` |\n")
+                  .arg(wStart.toString(Qt::ISODate), wEnd.toString(Qt::ISODate),
+                       QString::number(stat.first), markdownCellEscape(formatAmount(stat.second)),
+                       makeAsciiBar(stat.second, maxWeekCents));
+    }
+
+    // Category breakdown + graph
+    struct CatRow {
+        QString id;
+        int count;
+        qint64 cents;
+    };
+    QVector<CatRow> catRows;
+    for (auto it = categoryTotals.constBegin(); it != categoryTotals.constEnd(); ++it)
+        catRows.append(CatRow{it.key(), it.value().first, it.value().second});
+    std::sort(catRows.begin(), catRows.end(), [](const CatRow &a, const CatRow &b) {
+        return a.cents > b.cents;
+    });
+
+    md += "\n## " + tr("Category Breakdown") + "\n\n";
+    md += QString("| %1 | %2 | %3 | %4 | %5 |\n| --- | ---: | ---: | ---: | --- |\n")
+              .arg(tr("Category"), tr("Entries"), tr("Total"), tr("Share"), tr("Graph"));
+    for (const auto &row : catRows) {
+        const double pct = grandTotalCents > 0 ? (static_cast<double>(row.cents) * 100.0 / grandTotalCents) : 0.0;
+        const QString pctText = QLocale().toString(pct, 'f', 1) + "%";
+        const QString label = markdownCellEscape(row.id.isEmpty() ? tr("Untagged") : categoryLabel(row.id));
+        md += QString("| %1 | %2 | %3 | %4 | `%5` |\n")
+                  .arg(label, QString::number(row.count), markdownCellEscape(formatAmount(row.cents)),
+                       pctText, makeAsciiBar(row.cents, grandTotalCents));
+    }
+
+    // Daily expenses grouped by date with daily graph bar
+    qint64 maxDayCents = 0;
+    for (auto it = dayTotals.constBegin(); it != dayTotals.constEnd(); ++it)
+        maxDayCents = qMax(maxDayCents, it.value().second);
+
+    md += "\n## " + tr("Daily Expenses") + "\n";
+    QDate currentDay;
+    for (const auto &e : items) {
+        if (e.date != currentDay) {
+            currentDay = e.date;
+            const auto &dStat = dayTotals.value(currentDay);
+            md += QString("\n### %1 · %2 (%3) `%4`\n\n")
+                      .arg(currentDay.toString(Qt::ISODate),
+                           markdownCellEscape(formatAmount(dStat.second)),
+                           QString::number(dStat.first),
+                           makeAsciiBar(dStat.second, maxDayCents));
+            md += QString("| %1 | %2 | %3 |\n| ---: | --- | --- |\n")
+                      .arg(tr("Amount"), tr("Category"), tr("Note"));
+        }
+        const QString catText = markdownCellEscape(e.category.isEmpty() ? tr("Untagged") : categoryLabel(e.category));
+        md += QString("| %1 | %2 | %3 |\n")
+                  .arg(markdownCellEscape(formatAmount(e.cents)), catText, markdownCellEscape(e.note));
+    }
+
+    return md;
+}
+
+bool Backend::exportMarkdownToFile(const QString &filePath, const QString &scope, QString *errorOut) const {
+    return writeTextAtomically(filePath, exportMarkdownString(scope).toUtf8(), errorOut);
+}
+
+bool Backend::parseCsvBytes(const QByteArray &raw, QVector<Expense> *out) const {
+    const QString text = QString::fromUtf8(raw);
+    const QStringList lines = text.split(QRegularExpression(R"re(\r?\n)re"), Qt::SkipEmptyParts);
+    const qint64 baseTs = QDateTime::currentMSecsSinceEpoch();
+    for (int i = 0; i < lines.size(); ++i) {
+        const QStringList cols = parseCsvLine(lines.at(i));
+        if (cols.size() < 3)
+            continue;
+        if (i == 0 && cols.at(0).trimmed().compare("date", Qt::CaseInsensitive) == 0)
+            continue;
+        const QDate date = QDate::fromString(cols.at(0).trimmed(), Qt::ISODate);
+        qint64 cents = 0;
+        const bool hasCat = cols.size() >= 5;
+        const QString amountText = hasCat ? cols.at(2) : cols.at(1);
+        if (!date.isValid() || !evaluateAmountExpression(amountText, &cents))
+            continue;
+
+        Expense e;
+        e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        e.date = date;
+        e.cents = cents;
+        const QString rawCat = hasCat ? cols.at(1).trimmed() : QString();
+        e.category = resolveTag(rawCat);
+        e.note = (hasCat ? cols.at(4) : cols.at(2)).trimmed();
+        if (e.note.isEmpty())
+            e.note = e.category.isEmpty() ? tr("Expense") : categoryLabel(e.category);
+        e.createdAt = baseTs - i;
+        out->append(e);
+    }
+    return !out->isEmpty();
+}
+
+bool Backend::parseMarkdownBytes(const QByteArray &raw, QVector<Expense> *out, QString *currencyOut) const {
+    const QString text = QString::fromUtf8(raw);
+    const QStringList lines = text.split(QRegularExpression(R"re(\r?\n)re"), Qt::SkipEmptyParts);
+    const qint64 baseTs = QDateTime::currentMSecsSinceEpoch();
+    static const QRegularExpression currencyRe(R"re((?:Currency|Währung):\s*([^·\n]+))re");
+
+    QString detectedCurrency;
+    QDate currentDate;
+    int rowIdx = 0;
+
+    for (const QString &rawLine : lines) {
+        const QString line = rawLine.trimmed();
+        if (line.startsWith('>') && detectedCurrency.isEmpty()) {
+            const auto match = currencyRe.match(line);
+            if (match.hasMatch()) {
+                detectedCurrency = match.captured(1).trimmed();
+                if (currencyOut && currencyOut->isEmpty())
+                    *currencyOut = detectedCurrency;
+            }
+            continue;
+        }
+        if (line.startsWith("### ")) {
+            const QDate d = QDate::fromString(line.mid(4, 10).trimmed(), Qt::ISODate);
+            currentDate = d;
+            continue;
+        }
+        if (line.startsWith("## ") || line.startsWith("# ")) {
+            currentDate = QDate();
+            continue;
+        }
+        if (!currentDate.isValid() || !line.startsWith('|'))
+            continue;
+
+        const QStringList cols = splitMarkdownRow(line);
+        if (cols.size() < 3 || isMarkdownSeparatorRow(cols))
+            continue;
+        if (cols.at(0).compare("Amount", Qt::CaseInsensitive) == 0 ||
+            cols.at(0).compare("Betrag", Qt::CaseInsensitive) == 0)
+            continue;
+
+        QString amountText = cols.at(0);
+        if (!detectedCurrency.isEmpty())
+            amountText.remove(detectedCurrency);
+        if (!m_currencySymbol.isEmpty())
+            amountText.remove(m_currencySymbol);
+
+        qint64 cents = 0;
+        if (!evaluateAmountExpression(amountText, &cents))
+            continue;
+
+        Expense e;
+        e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+        e.date = currentDate;
+        e.cents = cents;
+
+        const QString rawCat = cols.at(1).trimmed();
+        if (rawCat.compare("Untagged", Qt::CaseInsensitive) != 0 &&
+            rawCat.compare("Ohne Tag", Qt::CaseInsensitive) != 0 &&
+            !rawCat.isEmpty()) {
+            const QString resolved = resolveTag(rawCat);
+            e.category = (resolved.isEmpty() && currencyOut) ? rawCat : resolved;
+        }
+
+        e.note = cols.at(2).trimmed();
+        if (e.note.isEmpty())
+            e.note = e.category.isEmpty() ? tr("Expense") : categoryLabel(e.category);
+        e.createdAt = baseTs - (rowIdx++);
+        out->append(e);
+    }
+    return !out->isEmpty();
 }
 
 int Backend::importFromFile(const QString &filePath, QString *errorOut) {
@@ -1205,33 +1537,11 @@ int Backend::importFromFile(const QString &filePath, QString *errorOut) {
             e.createdAt = o.value("createdAt").toInteger(QDateTime::currentMSecsSinceEpoch());
             imported.append(e);
         }
+    } else if (filePath.endsWith(".md", Qt::CaseInsensitive) ||
+               filePath.endsWith(".markdown", Qt::CaseInsensitive)) {
+        parseMarkdownBytes(raw, &imported);
     } else {
-        const QString text = QString::fromUtf8(raw);
-        const QStringList lines = text.split(QRegularExpression(R"re(\r?\n)re"), Qt::SkipEmptyParts);
-        for (int i = 0; i < lines.size(); ++i) {
-            const QStringList cols = parseCsvLine(lines.at(i));
-            if (cols.size() < 3)
-                continue;
-            if (i == 0 && cols.at(0).trimmed().compare("date", Qt::CaseInsensitive) == 0)
-                continue;
-            const QDate date = QDate::fromString(cols.at(0).trimmed(), Qt::ISODate);
-            qint64 cents = 0;
-            const bool hasCat = cols.size() >= 5;
-            const QString amountText = hasCat ? cols.at(2) : cols.at(1);
-            if (!date.isValid() || !evaluateAmountExpression(amountText, &cents))
-                continue;
-            Expense e;
-            e.id = QUuid::createUuid().toString(QUuid::WithoutBraces);
-            e.date = date;
-            e.cents = cents;
-            const QString rawCat = hasCat ? cols.at(1) : QString();
-            e.category = resolveTag(rawCat);
-            e.note = (hasCat ? cols.at(4) : cols.at(2)).trimmed();
-            if (e.note.isEmpty())
-                e.note = e.category.isEmpty() ? tr("Expense") : categoryLabel(e.category);
-            e.createdAt = QDateTime::currentMSecsSinceEpoch() + i;
-            imported.append(e);
-        }
+        parseCsvBytes(raw, &imported);
     }
 
     if (imported.isEmpty()) {
@@ -1279,28 +1589,7 @@ QVariantMap Backend::summaryForDate(const QDate &date) const {
 }
 
 QVariantList Backend::listForScope(const QString &scope, const QDate &anchorDate) const {
-    const QDate anchor = anchorDate.isValid() ? anchorDate : QDate::currentDate();
-    const QDate wStart = weekStartFor(anchor);
-    const QDate wEnd = wStart.addDays(6);
-    const QDate mStart(anchor.year(), anchor.month(), 1);
-    const QDate mEnd(anchor.year(), anchor.month(), anchor.daysInMonth());
-
-    QVector<Expense> items;
-    for (const auto &e : m_expenses) {
-        if (scope == "day" && e.date != anchor)
-            continue;
-        if (scope == "week" && (e.date < wStart || e.date > wEnd))
-            continue;
-        if (scope == "month" && (e.date < mStart || e.date > mEnd))
-            continue;
-        items.append(e);
-    }
-
-    std::sort(items.begin(), items.end(), [](const Expense &a, const Expense &b) {
-        if (a.date != b.date)
-            return a.date > b.date;
-        return a.createdAt > b.createdAt;
-    });
+    const QVector<Expense> items = expensesForScope(scope, anchorDate);
 
     QVariantList out;
     for (const auto &e : items) {
@@ -1316,16 +1605,60 @@ QVariantList Backend::listForScope(const QString &scope, const QDate &anchorDate
     return out;
 }
 
+bool Backend::syncReadableFile(QString *errorOut) const {
+    return exportMarkdownToFile(markdownBackupPath(), "all", errorOut);
+}
+
 bool Backend::loadFromDisk() {
-    QFile file(m_dataFilePath);
-    if (!file.exists())
+    auto tryRecoverFromMarkdown = [this]() -> bool {
+        QFile mdFile(markdownBackupPath());
+        if (!mdFile.exists() || !mdFile.open(QIODevice::ReadOnly))
+            return false;
+        QVector<Expense> recovered;
+        QString recoveredCurrency;
+        if (!parseMarkdownBytes(mdFile.readAll(), &recovered, &recoveredCurrency))
+            return false;
+
+        for (auto &e : recovered) {
+            if (!e.category.isEmpty() && resolveTag(e.category).isEmpty()) {
+                const QString id = normalizeAliasSlug(e.category);
+                if (resolveTag(id).isEmpty()) {
+                    m_tags.append(TagDef{id, e.category, "accent", true});
+                    m_tagsCustomized = true;
+                }
+                e.category = id;
+            }
+        }
+        m_expenses = std::move(recovered);
+        if (!recoveredCurrency.isEmpty())
+            m_currencySymbol = recoveredCurrency;
         return true;
+    };
+
+    QFile file(m_dataFilePath);
+    if (!file.exists()) {
+        if (tryRecoverFromMarkdown()) {
+            saveToDisk();
+            setStatus(tr("Recovered %n expenses from Markdown backup", "", m_expenses.size()), false);
+        }
+        return true;
+    }
     if (!file.open(QIODevice::ReadOnly))
-        return false;
+        return tryRecoverFromMarkdown();
 
     const QJsonDocument doc = QJsonDocument::fromJson(file.readAll());
-    if (!doc.isObject())
+    file.close();
+    if (!doc.isObject()) {
+        if (tryRecoverFromMarkdown()) {
+            const QString backup = m_dataFilePath + ".corrupt." +
+                                   QString::number(QDateTime::currentSecsSinceEpoch());
+            QFile::rename(m_dataFilePath, backup);
+            saveToDisk();
+            setStatus(tr("Recovered %n expenses from Markdown backup", "", m_expenses.size()), false);
+            return true;
+        }
         return false;
+    }
 
     const QJsonObject root = doc.object();
     const QJsonObject settings = root.value("settings").toObject();
@@ -1376,17 +1709,13 @@ bool Backend::loadFromDisk() {
         e.createdAt = o.value("createdAt").toInteger(0);
         m_expenses.append(e);
     }
+
+    if (!QFile::exists(markdownBackupPath()))
+        syncReadableFile();
     return true;
 }
 
 bool Backend::saveToDisk(QString *errorOut) {
-    const QString dirPath = QFileInfo(m_dataFilePath).absolutePath();
-    if (!QDir().mkpath(dirPath)) {
-        if (errorOut)
-            *errorOut = tr("Could not create data folder %1").arg(dirPath);
-        return false;
-    }
-
     QJsonObject settings;
     settings["currencySymbol"] = m_currencySymbol;
     settings["currencyDecimals"] = m_currencyDecimals;
@@ -1426,19 +1755,9 @@ bool Backend::saveToDisk(QString *errorOut) {
     root["expenses"] = arr;
 
     // Atomic save: writes beside target then renames, preserving existing data on failure.
-    QSaveFile file(m_dataFilePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        if (errorOut)
-            *errorOut = tr("Could not save expenses to %1").arg(m_dataFilePath);
+    if (!writeTextAtomically(m_dataFilePath, QJsonDocument(root).toJson(QJsonDocument::Indented), errorOut))
         return false;
-    }
-    file.write(QJsonDocument(root).toJson(QJsonDocument::Indented));
-    if (!file.commit()) {
-        if (errorOut)
-            *errorOut = tr("Failed committing expenses file %1").arg(m_dataFilePath);
-        return false;
-    }
-    return true;
+    return syncReadableFile(errorOut);
 }
 
 void Backend::pushMutation(const QString &label, QVector<Expense> nextExpenses) {

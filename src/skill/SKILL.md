@@ -8,7 +8,9 @@ description: >
 
 # Tally Expense Tracker
 
-Tally stores expenses locally in `~/.local/share/tally/expenses.json` and exposes
+Tally stores expenses locally in `~/.local/share/tally/expenses.json` and
+continuously mirrors summaries, category breakdowns, graphs, and daily entries
+to a single human-readable `~/Documents/Tally/expenses.md` ledger. It exposes
 both a native Qt Quick GUI (`tally` / `tally open`) and a headless CLI.
 
 ## Commands

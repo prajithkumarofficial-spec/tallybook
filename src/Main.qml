@@ -441,7 +441,7 @@ ApplicationWindow {
 
                     HoverHandler { id: impHov }
                     ToolTip.visible: impHov.hovered
-                    ToolTip.text: qsTr("Import CSV or JSON (Ctrl+O)")
+                    ToolTip.text: qsTr("Import CSV, Markdown, or JSON (Ctrl+O)")
 
                     Text { id: impLbl; anchors.centerIn: parent; text: qsTr("Import"); color: theme.lightForeground; font.pixelSize: 12 }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: backend.importViaPortal() }
