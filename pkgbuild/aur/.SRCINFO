@@ -1,0 +1,18 @@
+pkgbase = tallybook
+	pkgdesc = Daily expense tracker with weekly and monthly sums for Omarchy
+	pkgver = 0.3.0
+	pkgrel = 1
+	url = https://github.com/prajithkumarofficial-spec/tallybook
+	arch = x86_64
+	arch = aarch64
+	license = MIT
+	makedepends = gcc
+	makedepends = make
+	depends = qt6-base
+	depends = qt6-declarative
+	depends = qt6-wayland
+	depends = xdg-desktop-portal
+	source = tallybook-0.3.0.tar.gz::https://github.com/prajithkumarofficial-spec/tallybook/archive/refs/tags/v0.3.0.tar.gz
+	sha256sums = 9290b80b3670d310db9c5a9247fa1fe2d9c5493a34b90855bbea83202882b4ad
+
+pkgname = tallybook

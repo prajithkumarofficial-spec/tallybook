@@ -1,0 +1,29 @@
+pkgname=tallybook
+pkgver=0.3.0
+pkgrel=1
+pkgdesc='Daily expense tracker with weekly and monthly sums for Omarchy'
+arch=('x86_64' 'aarch64')
+url='https://github.com/prajithkumarofficial-spec/tallybook'
+license=('MIT')
+depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'xdg-desktop-portal')
+makedepends=('gcc' 'make')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('9290b80b3670d310db9c5a9247fa1fe2d9c5493a34b90855bbea83202882b4ad')
+
+build() {
+  cd "$srcdir/$pkgname-$pkgver"
+  ./bin/build
+}
+
+check() {
+  cd "$srcdir/$pkgname-$pkgver"
+  QT_FORCE_STDERR_LOGGING=1 ./bin/test
+}
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  install -Dm755 build/tallybook "$pkgdir/usr/bin/tallybook"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  install -Dm644 pkgbuild/tallybook.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/tallybook.svg"
+  install -Dm644 pkgbuild/tallybook.desktop "$pkgdir/usr/share/applications/tallybook.desktop"
+}
