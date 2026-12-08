@@ -10,7 +10,7 @@ ApplicationWindow {
     minimumWidth: 900
     minimumHeight: 620
     visible: true
-    title: qsTr("Tally")
+    title: qsTr("TallyBook")
     color: "transparent"
 
     Material.theme: theme.isLight ? Material.Light : Material.Dark
@@ -285,7 +285,7 @@ ApplicationWindow {
                 }
 
                 Text {
-                    text: qsTr("Tally")
+                    text: qsTr("TallyBook")
                     color: theme.foreground
                     font.pixelSize: 18
                     font.weight: Font.Bold

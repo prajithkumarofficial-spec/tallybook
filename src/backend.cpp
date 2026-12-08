@@ -375,6 +375,15 @@ Backend::Backend(const QString &dataFilePath, std::unique_ptr<FilePicker> filePi
     if (dataFilePath.isEmpty()) {
         m_readableDir = defaultReadableDir();
         m_readableBaseName = "expenses";
+        // Preserve existing user ledgers when upgrading from legacy `tally` data paths.
+        if (!QFile::exists(m_dataFilePath)) {
+            const QString legacyJson =
+                QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/tally/expenses.json";
+            if (QFile::exists(legacyJson)) {
+                QDir().mkpath(QFileInfo(m_dataFilePath).absolutePath());
+                QFile::copy(legacyJson, m_dataFilePath);
+            }
+        }
     } else {
         const QFileInfo fi(m_dataFilePath);
         m_readableDir = fi.absolutePath();
@@ -387,14 +396,14 @@ Backend::Backend(const QString &dataFilePath, std::unique_ptr<FilePicker> filePi
 Backend::~Backend() = default;
 
 QString Backend::defaultDataFilePath() {
-    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/tally/expenses.json";
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + "/tallybook/expenses.json";
 }
 
 QString Backend::defaultReadableDir() {
     QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
     if (docs.isEmpty())
         docs = QDir::homePath() + "/Documents";
-    return docs + "/Tally";
+    return docs + "/TallyBook";
 }
 
 QString Backend::markdownBackupPath() const {
@@ -1177,7 +1186,7 @@ void Backend::exportCsvViaPortal() {
         setStatus(tr("File picker unavailable"), true);
         return;
     }
-    const QString suggested = QString("tally-%1.csv").arg(m_selectedDate.toString("yyyy-MM"));
+    const QString suggested = QString("tallybook-%1.csv").arg(m_selectedDate.toString("yyyy-MM"));
     m_filePicker->saveFile(tr("Export Expenses (CSV)"), suggested, {"*.csv"}, [this](const QString &path) {
         if (path.isEmpty())
             return;
@@ -1295,7 +1304,7 @@ QString Backend::exportMarkdownString(const QString &scope) const {
     }
 
     QString md;
-    md += "# " + tr("Tally Expenses") + "\n\n";
+    md += "# " + tr("TallyBook Expenses") + "\n\n";
     QString meta = QString("> %1 · %2: %3 · %4: %5 · %6: %7")
                        .arg(tr("Updated: %1").arg(QDateTime::currentDateTime().toString("yyyy-MM-dd HH:mm")),
                             tr("Currency"), markdownCellEscape(m_currencySymbol),
@@ -1612,6 +1621,14 @@ bool Backend::syncReadableFile(QString *errorOut) const {
 bool Backend::loadFromDisk() {
     auto tryRecoverFromMarkdown = [this]() -> bool {
         QFile mdFile(markdownBackupPath());
+        if (!mdFile.exists() && m_dataFilePath == defaultDataFilePath()) {
+            QString docs = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+            if (docs.isEmpty())
+                docs = QDir::homePath() + "/Documents";
+            const QString legacyMd = docs + "/Tally/expenses.md";
+            if (QFile::exists(legacyMd))
+                mdFile.setFileName(legacyMd);
+        }
         if (!mdFile.exists() || !mdFile.open(QIODevice::ReadOnly))
             return false;
         QVector<Expense> recovered;

@@ -38,7 +38,7 @@ public:
 
 } // namespace
 
-class TallyTests : public QObject {
+class TallyBookTests : public QObject {
     Q_OBJECT
 
 private slots:
@@ -359,19 +359,21 @@ private slots:
     {
         QTemporaryDir dir;
         const QString dataFile = dir.filePath("cli.json");
-        const QString skillFile = dir.filePath("skills/tally/SKILL.md");
+        const QString skillFile = dir.filePath("skills/tallybook/SKILL.md");
 
-        QCOMPARE(runCliCommand({"tally", "add", "18.50 coffee", "--date", "2026-12-04", "--json"}, dataFile), 0);
-        QCOMPARE(runCliCommand({"tally", "add", "31.50 dinner", "--date", "2026-12-02", "--json"}, dataFile), 0);
-        QCOMPARE(runCliCommand({"tally", "summary", "--date", "2026-12-04", "--json"}, dataFile), 0);
-        QCOMPARE(runCliCommand({"tally", "list", "--period", "week", "--date", "2026-12-04", "--json"}, dataFile), 0);
-        QCOMPARE(runCliCommand({"tally", "export", dir.filePath("out.csv"), "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "add", "18.50 coffee", "--date", "2026-12-04", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "add", "31.50 dinner", "--date", "2026-12-02", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "summary", "--date", "2026-12-04", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "list", "--period", "week", "--date", "2026-12-04", "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "export", dir.filePath("out.csv"), "--json"}, dataFile), 0);
         QVERIFY(QFile::exists(dir.filePath("out.csv")));
-        QCOMPARE(runCliCommand({"tally", "export", dir.filePath("out.md"), "--json"}, dataFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "export", dir.filePath("out.md"), "--json"}, dataFile), 0);
         QVERIFY(QFile::exists(dir.filePath("out.md")));
-        QCOMPARE(runCliCommand({"tally", "skill", "install", "--json"}, dataFile, skillFile), 0);
+        QCOMPARE(runCliCommand({"tallybook", "skill", "install", "--json"}, dataFile, skillFile), 0);
         QVERIFY(QFile::exists(skillFile));
-        QCOMPARE(runCliCommand({"tally", "add", "invalid"}, dataFile), 1);
+        QCOMPARE(runCliCommand({"tallybook", "add", "invalid"}, dataFile), 1);
+        QVERIFY(Backend::defaultDataFilePath().endsWith("/tallybook/expenses.json"));
+        QVERIFY(Backend::defaultReadableDir().endsWith("/TallyBook"));
     }
 
     void mirrorsToMarkdownAndRecoversFromJsonLoss()
@@ -395,7 +397,7 @@ private slots:
             QFile mdFile(mdPath);
             QVERIFY(mdFile.open(QIODevice::ReadOnly));
             const QString mdText = QString::fromUtf8(mdFile.readAll());
-            QVERIFY(mdText.contains("# Tally Expenses"));
+            QVERIFY(mdText.contains("# TallyBook Expenses"));
             QVERIFY(mdText.contains("## Monthly Summary"));
             QVERIFY(mdText.contains("## Weekly Summary"));
             QVERIFY(mdText.contains("## Category Breakdown"));
@@ -535,5 +537,5 @@ private:
     }
 };
 
-QTEST_MAIN(TallyTests)
-#include "tally_tests.moc"
+QTEST_MAIN(TallyBookTests)
+#include "tallybook_tests.moc"

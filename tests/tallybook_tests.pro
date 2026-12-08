@@ -1,6 +1,6 @@
 QT += core gui qml quick quickcontrols2 testlib dbus
 CONFIG += c++17 testcase
-TARGET = tally_tests
+TARGET = tallybook_tests
 TEMPLATE = app
 
 INCLUDEPATH += ../src
@@ -14,7 +14,7 @@ HEADERS += \
     ../src/translator.h
 
 SOURCES += \
-    tally_tests.cpp \
+    tallybook_tests.cpp \
     ../src/backend.cpp \
     ../src/cli.cpp \
     ../src/portalfilepicker.cpp \

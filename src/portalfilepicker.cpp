@@ -73,7 +73,7 @@ void PortalFilePicker::invokePortal(const QString &method, const QString &title,
         m_activeRequestPath.clear();
     }
 
-    const QString token = QString("tally_%1_%2").arg(QCoreApplication::applicationPid()).arg(++m_counter);
+    const QString token = QString("tallybook_%1_%2").arg(QCoreApplication::applicationPid()).arg(++m_counter);
     QString senderPart = bus.baseService();
     senderPart.remove(0, 1);
     senderPart.replace('.', '_');

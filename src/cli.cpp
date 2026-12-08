@@ -21,20 +21,20 @@ void printErr(const QString &msg, bool json) {
         obj["error"] = msg;
         err << QJsonDocument(obj).toJson(QJsonDocument::Compact) << "\n";
     } else {
-        err << "tally: " << msg << "\n";
+        err << "tallybook: " << msg << "\n";
     }
 }
 
 void printHelp() {
     QTextStream out(stdout);
-    out << "tally — Daily expense tracker for Omarchy\n\n"
+    out << "tallybook — Daily expense tracker for Omarchy\n\n"
         << "Usage:\n"
-        << "  tally [open]                          Launch the graphical app\n"
-        << "  tally add <expr> [options]            Add an expense (e.g. \"14.50 coffee\")\n"
-        << "  tally summary [options]               Show daily, weekly, and monthly sums\n"
-        << "  tally list [options]                  List expenses\n"
-        << "  tally export [file.csv|file.md] [opt] Export expenses as CSV or Markdown\n"
-        << "  tally skill install                   Install the agent skill to ~/.agents/skills/tally/\n\n"
+        << "  tallybook [open]                          Launch the graphical app\n"
+        << "  tallybook add <expr> [options]            Add an expense (e.g. \"14.50 coffee\")\n"
+        << "  tallybook summary [options]               Show daily, weekly, and monthly sums\n"
+        << "  tallybook list [options]                  List expenses\n"
+        << "  tallybook export [file.csv|file.md] [opt] Export expenses as CSV or Markdown\n"
+        << "  tallybook skill install                   Install the agent skill to ~/.agents/skills/tallybook/\n\n"
         << "Options:\n"
         << "  --date YYYY-MM-DD                     Anchor date (default: today)\n"
         << "  --category <name>                     Tag name or ID (optional; manual sorting)\n"
@@ -63,14 +63,14 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
     }
     if (cmd == "-v" || cmd == "--version" || cmd == "version") {
         QTextStream out(stdout);
-        out << "tally 0.2.0\n";
+        out << "tallybook 0.3.0\n";
         return 0;
     }
 
     if (cmd == "skill") {
         const QString sub = args.size() > 2 ? args.at(2) : QString();
         if (sub != "install") {
-            printErr("Usage: tally skill install", json);
+            printErr("Usage: tallybook skill install", json);
             return 1;
         }
         QFile bundled(":/skill/SKILL.md");
@@ -79,7 +79,7 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
             return 1;
         }
         const QString target = skillTargetPath.isEmpty()
-                                   ? QDir::homePath() + "/.agents/skills/tally/SKILL.md"
+                                   ? QDir::homePath() + "/.agents/skills/tallybook/SKILL.md"
                                    : skillTargetPath;
         QDir().mkpath(QFileInfo(target).absolutePath());
         QSaveFile out(target);
@@ -132,7 +132,7 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
 
     if (cmd == "add") {
         if (positionals.isEmpty()) {
-            printErr("Missing expense expression (e.g. tally add \"14.50 coffee\")", json);
+            printErr("Missing expense expression (e.g. tallybook add \"14.50 coffee\")", json);
             return 1;
         }
         const QString expr = positionals.join(' ');
@@ -258,6 +258,6 @@ int runCliCommand(const QStringList &args, const QString &dataFilePath, const QS
         return 0;
     }
 
-    printErr("Unknown command: " + cmd + " (try tally --help)", json);
+    printErr("Unknown command: " + cmd + " (try tallybook --help)", json);
     return 1;
 }

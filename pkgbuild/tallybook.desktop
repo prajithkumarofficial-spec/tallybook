@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Tally
-Name[de]=Tally
+Name=TallyBook
+Name[de]=TallyBook
 Comment=Track daily expenses with weekly and monthly sums
 Comment[de]=Tägliche Ausgaben mit Wochen- und Monatssummen erfassen
-Exec=tally %f
-Icon=tally
+Exec=tallybook %f
+Icon=tallybook
 Terminal=false
 Categories=Office;Finance;Utility;
-StartupWMClass=tally
+StartupWMClass=tallybook

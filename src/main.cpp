@@ -1,4 +1,4 @@
-// tally — Daily expense tracker with weekly and monthly sums for Omarchy.
+// tallybook — Daily expense tracker with weekly and monthly sums for Omarchy.
 
 #include <QGuiApplication>
 #include <QIcon>
@@ -27,16 +27,16 @@ int main(int argc, char *argv[]) {
         qputenv("QT_QPA_PLATFORM", "offscreen");
 
     QGuiApplication app(argc, argv);
-    app.setApplicationName("tally");
-    app.setApplicationVersion("0.2.0");
+    app.setApplicationName("tallybook");
+    app.setApplicationVersion("0.3.0");
 
     if (!gui)
         return runCliCommand(args);
 
-    // Matches the window to tally.desktop, so the compositor (Wayland app_id)
+    // Matches the window to tallybook.desktop, so the compositor (Wayland app_id)
     // and the launcher pick up the installed icon.
-    app.setDesktopFileName("tally");
-    app.setWindowIcon(QIcon::fromTheme("tally"));
+    app.setDesktopFileName("tallybook");
+    app.setWindowIcon(QIcon::fromTheme("tallybook"));
 
     QQuickStyle::setStyle("Material");
     QQuickWindow::setDefaultAlphaBuffer(true);

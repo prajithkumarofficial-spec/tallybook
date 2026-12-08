@@ -1,9 +1,9 @@
-pkgname=tally
-epoch=1
-pkgver=0.2.0
-pkgrel=3
+pkgname=tallybook
+pkgver=0.3.0
+pkgrel=1
 pkgdesc='Daily expense tracker with weekly and monthly sums for Omarchy'
 arch=('x86_64' 'aarch64')
+url='https://github.com/prajithkumarofficial-spec/tallybook'
 license=('MIT')
 depends=('qt6-base' 'qt6-declarative' 'qt6-wayland' 'xdg-desktop-portal')
 makedepends=('gcc' 'make')
@@ -17,8 +17,8 @@ build() {
 
 package() {
   cd "$startdir/.."
-  install -Dm755 build/tally "$pkgdir/usr/bin/tally"
+  install -Dm755 build/tallybook "$pkgdir/usr/bin/tallybook"
   install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$startdir/tally.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tally.svg"
-  install -Dm644 "$startdir/tally.desktop" "$pkgdir/usr/share/applications/tally.desktop"
+  install -Dm644 "$startdir/tallybook.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/tallybook.svg"
+  install -Dm644 "$startdir/tallybook.desktop" "$pkgdir/usr/share/applications/tallybook.desktop"
 }
