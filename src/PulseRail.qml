@@ -7,8 +7,8 @@ Item {
     id: rail
     required property var colorResolver
 
-    readonly property color panelBg: theme.darkBackground
-    readonly property color panelBorder: Qt.alpha(theme.foreground, 0.08)
+    readonly property color panelBg: theme.panelSurface
+    readonly property color panelBorder: theme.panelBorder
 
     Flickable {
         id: railScroll
@@ -55,7 +55,7 @@ Item {
                         void(translator.language)
                         return backend.weekRangeLabel
                     }
-                    color: theme.darkForeground
+                    color: theme.mutedForeground
                     font.pixelSize: 11
                 }
             }
@@ -121,7 +121,7 @@ Item {
                                     void(translator.language)
                                     return modelData.dayShort
                                 }
-                                color: isSel ? theme.accent : (isTod ? theme.foreground : theme.darkForeground)
+                                color: isSel ? theme.accent : (isTod ? theme.foreground : theme.mutedForeground)
                                 font.pixelSize: 11
                                 font.weight: isSel || isTod ? Font.Bold : Font.Normal
                             }
@@ -163,7 +163,7 @@ Item {
                         void(translator.language)
                         return backend.monthLabel
                     }
-                    color: theme.darkForeground
+                    color: theme.mutedForeground
                     font.pixelSize: 11
                 }
             }
@@ -183,7 +183,7 @@ Item {
                             void(translator.language)
                             return modelData.dayShort.slice(0, 2)
                         }
-                        color: theme.darkForeground
+                        color: theme.mutedForeground
                         font.pixelSize: 10
                         font.weight: Font.DemiBold
                     }
@@ -302,7 +302,7 @@ Item {
                                 id: bTxt
                                 anchors.centerIn: parent
                                 text: modelData.label
-                                color: active ? theme.accent : theme.darkForeground
+                                color: active ? theme.accent : theme.mutedForeground
                                 font.pixelSize: 11
                                 font.weight: active ? Font.DemiBold : Font.Normal
                             }
@@ -344,7 +344,7 @@ Item {
             Text {
                 visible: backend.categoryBreakdown.length === 0
                 text: qsTr("No expenses in this period yet.")
-                color: theme.darkForeground
+                color: theme.mutedForeground
                 font.pixelSize: 12
                 Layout.topMargin: 4
             }
@@ -388,7 +388,7 @@ Item {
 
                             Text {
                                 text: Math.round(modelData.share * 100) + "%"
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                             }
 

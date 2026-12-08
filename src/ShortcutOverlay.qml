@@ -6,7 +6,7 @@ import QtQuick.Layouts
 Rectangle {
     id: overlay
     anchors.fill: parent
-    color: Qt.alpha("#000000", 0.65)
+    color: theme.scrimSurface
     visible: false
     z: 50
 
@@ -22,9 +22,9 @@ Rectangle {
         width: Math.min(parent.width - 48, 720)
         height: cardCol.implicitHeight + 44
         radius: theme.radius
-        color: theme.background
+        color: theme.dialogSurface
         border.width: 1
-        border.color: Qt.alpha(theme.foreground, 0.14)
+        border.color: theme.dialogBorder
 
         MouseArea { anchors.fill: parent }
 
@@ -82,9 +82,9 @@ Rectangle {
                             implicitWidth: keyLabel.implicitWidth + 12
                             implicitHeight: 24
                             radius: Math.min(4, theme.radius)
-                            color: theme.darkerBackground
+                            color: theme.insetSurface
                             border.width: 1
-                            border.color: Qt.alpha(theme.foreground, 0.14)
+                            border.color: theme.elevatedBorder
 
                             Text {
                                 id: keyLabel

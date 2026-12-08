@@ -11,9 +11,38 @@
 #include <QStandardPaths>
 #include <cmath>
 
-Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl)
+namespace {
+
+QColor withAlpha(const QString &hex, qreal alpha) {
+    QColor c(hex);
+    c.setAlphaF(static_cast<float>(alpha));
+    return c;
+}
+
+QColor blendColor(const QString &aHex, const QString &bHex, qreal t) {
+    const QColor a(aHex);
+    const QColor b(bHex);
+    return QColor::fromRgbF(
+        static_cast<float>(a.redF() + (b.redF() - a.redF()) * t),
+        static_cast<float>(a.greenF() + (b.greenF() - a.greenF()) * t),
+        static_cast<float>(a.blueF() + (b.blueF() - a.blueF()) * t),
+        1.0f);
+}
+
+QString resolveStateHome() {
+    const QString env = qEnvironmentVariable("XDG_STATE_HOME");
+    return env.isEmpty() ? QDir::homePath() + "/.local/state" : QDir::cleanPath(env);
+}
+
+} // namespace
+
+Theme::Theme(const QString &directory, QObject *parent, const QString &hyprctl, const QString &togglesDirectory)
     : QObject(parent),
-      m_directory(directory.isEmpty() ? QDir::homePath() + "/.local/state/omarchy/current" : directory) {
+      m_directory(directory.isEmpty() ? resolveStateHome() + "/omarchy/current" : directory),
+      m_togglesDirectory(!togglesDirectory.isEmpty()
+                             ? togglesDirectory
+                             : (directory.isEmpty() ? resolveStateHome() + "/omarchy/toggles/hypr"
+                                                    : directory + "/toggles/hypr")) {
     m_debounce.setSingleShot(true);
     m_debounce.setInterval(80);
     connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
@@ -99,6 +128,92 @@ QString Theme::colorOr(const QString &key, const QString &fallback) const {
     return m_palette.value(key, fallback);
 }
 
+QString Theme::readTransparencyMode(const QString &togglesDirectory) {
+    if (QFileInfo::exists(togglesDirectory + "/window-glassy.lua"))
+        return "glassy";
+    if (QFileInfo::exists(togglesDirectory + "/window-opaque.lua"))
+        return "opaque";
+    return "transparent";
+}
+
+QColor Theme::windowSurface() const {
+    if (!isGlassy())
+        return QColor(darkerBackground());
+    return withAlpha(isLight() ? background() : darkBackground(), surfaceOpacity());
+}
+
+QColor Theme::windowTopSheen() const {
+    if (!isGlassy())
+        return QColor(darkerBackground());
+    return withAlpha(isLight() ? lighterBackground() : background(), isLight() ? 0.76 : 0.62);
+}
+
+QColor Theme::panelSurface() const {
+    if (!isGlassy())
+        return QColor(darkBackground());
+    return withAlpha(isLight() ? lighterBackground() : background(), isLight() ? 0.62 : 0.44);
+}
+
+QColor Theme::elevatedSurface() const {
+    if (!isGlassy())
+        return QColor(background());
+    return withAlpha(isLight() ? lighterBackground() : background(), isLight() ? 0.70 : 0.52);
+}
+
+QColor Theme::insetSurface() const {
+    if (!isGlassy())
+        return QColor(darkerBackground());
+    return withAlpha(darkerBackground(), isLight() ? 0.52 : 0.46);
+}
+
+QColor Theme::rowSurface() const {
+    if (!isGlassy())
+        return QColor(darkBackground());
+    return withAlpha(isLight() ? background() : darkBackground(), isLight() ? 0.56 : 0.40);
+}
+
+QColor Theme::rowSelectedSurface() const {
+    if (!isGlassy()) {
+        const QColor bg(background());
+        return isLight() ? bg.darker(104) : bg.lighter(115);
+    }
+    return withAlpha(isLight() ? selection() : lighterBackground(), 0.64);
+}
+
+QColor Theme::dialogSurface() const {
+    if (!isGlassy())
+        return QColor(background());
+    return withAlpha(background(), isLight() ? 0.94 : 0.93);
+}
+
+QColor Theme::toastSurface() const {
+    if (!isGlassy())
+        return QColor(lighterBackground());
+    return withAlpha(lighterBackground(), isLight() ? 0.94 : 0.92);
+}
+
+QColor Theme::scrimSurface() const {
+    return withAlpha("#000000", isGlassy() ? (isLight() ? 0.40 : 0.56) : 0.65);
+}
+
+QColor Theme::panelBorder() const {
+    return withAlpha(foreground(), isGlassy() ? (isLight() ? 0.16 : 0.14) : 0.08);
+}
+
+QColor Theme::elevatedBorder() const {
+    return withAlpha(foreground(), isGlassy() ? (isLight() ? 0.20 : 0.18) : 0.10);
+}
+
+QColor Theme::dialogBorder() const {
+    return withAlpha(foreground(), isGlassy() ? (isLight() ? 0.24 : 0.22) : 0.14);
+}
+
+QColor Theme::mutedForeground() const {
+    if (!isGlassy())
+        return QColor(darkForeground());
+    return blendColor(darkForeground(), lightForeground(), isLight() ? 0.35 : 0.48);
+}
+
 // Black or white, whichever reads on the accent (WCAG relative luminance).
 QString Theme::accentForeground() const {
     const QColor c(accent());
@@ -113,14 +228,19 @@ void Theme::reload() {
     if (!paths.isEmpty())
         m_watcher.removePaths(paths);
 
-    // A theme switch replaces symlinks and files, so watch the parents too and
-    // re-arm after every change. Watching the nearest existing ancestor means
-    // installing Omarchy later works without restarting the app.
-    QString ancestor = m_directory;
-    while (!QFileInfo::exists(ancestor) && ancestor != "/")
-        ancestor = QFileInfo(ancestor).absolutePath();
-    QStringList candidates{ancestor, QFileInfo(ancestor).absolutePath(), m_directory,
-                           m_directory + "/theme", m_directory + "/theme/colors.toml"};
+    // A theme or window-opacity toggle switch replaces symlinks and files, so
+    // watch parents too and re-arm after every change. Watching the nearest
+    // existing ancestor lets live toggles apply without restarting the app.
+    QStringList candidates;
+    auto addWatchTargets = [&](const QString &root, const QStringList &targets) {
+        QString ancestor = root;
+        while (!QFileInfo::exists(ancestor) && ancestor != "/")
+            ancestor = QFileInfo(ancestor).absolutePath();
+        candidates << ancestor << QFileInfo(ancestor).absolutePath() << root << targets;
+    };
+    addWatchTargets(m_directory, {m_directory + "/theme", m_directory + "/theme/colors.toml"});
+    addWatchTargets(m_togglesDirectory,
+                    {m_togglesDirectory + "/window-glassy.lua", m_togglesDirectory + "/window-opaque.lua"});
     candidates.removeDuplicates();
     for (const auto &path : candidates)
         if (QFileInfo::exists(path))
@@ -128,9 +248,11 @@ void Theme::reload() {
 
     QString mode = "dark";
     const auto palette = readPalette(m_directory + "/theme/colors.toml", &mode);
-    if (palette != m_palette || mode != m_mode) {
+    const QString transparencyMode = readTransparencyMode(m_togglesDirectory);
+    if (palette != m_palette || mode != m_mode || transparencyMode != m_transparencyMode) {
         m_palette = palette;
         m_mode = mode;
+        m_transparencyMode = transparencyMode;
         emit changed();
     }
 }

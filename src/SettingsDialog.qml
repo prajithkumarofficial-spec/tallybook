@@ -6,7 +6,7 @@ import QtQuick.Layouts
 Rectangle {
     id: dialog
     anchors.fill: parent
-    color: Qt.alpha("#000000", 0.65)
+    color: theme.scrimSurface
     visible: false
     z: 60
 
@@ -96,9 +96,9 @@ Rectangle {
         height: Math.min(parent.height - 48,
                          Math.max(420, headerCol.implicitHeight + tabFlickable.contentHeight + footerRow.implicitHeight + 72))
         radius: theme.radius
-        color: theme.background
+        color: theme.dialogSurface
         border.width: 1
-        border.color: Qt.alpha(theme.foreground, 0.14)
+        border.color: theme.dialogBorder
         clip: true
 
         MouseArea { anchors.fill: parent }
@@ -131,7 +131,7 @@ Rectangle {
                         radius: Math.min(4, theme.radius)
                         color: closeBtnHov.hovered ? Qt.alpha(theme.foreground, 0.1) : "transparent"
                         HoverHandler { id: closeBtnHov }
-                        Text { anchors.centerIn: parent; text: "✕"; color: theme.darkForeground; font.pixelSize: 13 }
+                        Text { anchors.centerIn: parent; text: "✕"; color: theme.mutedForeground; font.pixelSize: 13 }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dialog.visible = false }
                     }
                 }
@@ -140,9 +140,9 @@ Rectangle {
                     Layout.fillWidth: true
                     height: 36
                     radius: Math.min(6, theme.radius)
-                    color: theme.darkerBackground
+                    color: theme.insetSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.09)
+                    border.color: theme.panelBorder
 
                     RowLayout {
                         anchors.fill: parent
@@ -230,9 +230,9 @@ Rectangle {
                                     Layout.fillWidth: true
                                     implicitHeight: 34
                                     radius: Math.min(4, theme.radius)
-                                    color: langOpt.active ? theme.accent : theme.darkerBackground
+                                    color: langOpt.active ? theme.accent : theme.insetSurface
                                     border.width: 1
-                                    border.color: langOpt.active ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                                    border.color: langOpt.active ? theme.accent : theme.elevatedBorder
 
                                     Text {
                                         anchors.centerIn: parent
@@ -285,9 +285,9 @@ Rectangle {
                                     implicitWidth: pLbl.implicitWidth + 16
                                     implicitHeight: 28
                                     radius: Math.min(4, theme.radius)
-                                    color: curPreset.active ? Qt.alpha(theme.accent, 0.22) : theme.darkerBackground
+                                    color: curPreset.active ? Qt.alpha(theme.accent, 0.22) : theme.insetSurface
                                     border.width: 1
-                                    border.color: curPreset.active ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                                    border.color: curPreset.active ? theme.accent : theme.elevatedBorder
 
                                     Text {
                                         id: pLbl
@@ -318,9 +318,9 @@ Rectangle {
                                 Layout.fillWidth: true
                                 height: 36
                                 radius: Math.min(4, theme.radius)
-                                color: theme.darkerBackground
+                                color: theme.insetSurface
                                 border.width: 1
-                                border.color: symbolField.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                                border.color: symbolField.activeFocus ? theme.accent : theme.elevatedBorder
 
                                 TextInput {
                                     id: symbolField
@@ -340,9 +340,9 @@ Rectangle {
                                 implicitWidth: decLbl.implicitWidth + 20
                                 height: 36
                                 radius: Math.min(4, theme.radius)
-                                color: decHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkerBackground
+                                color: decHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.insetSurface
                                 border.width: 1
-                                border.color: Qt.alpha(theme.foreground, 0.14)
+                                border.color: theme.elevatedBorder
                                 HoverHandler { id: decHov }
                                 Text {
                                     id: decLbl
@@ -376,9 +376,9 @@ Rectangle {
                             Layout.fillWidth: true
                             height: 38
                             radius: Math.min(4, theme.radius)
-                            color: theme.darkerBackground
+                            color: theme.insetSurface
                             border.width: 1
-                            border.color: budgetField.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                            border.color: budgetField.activeFocus ? theme.accent : theme.elevatedBorder
 
                             Text {
                                 anchors.fill: parent
@@ -386,7 +386,7 @@ Rectangle {
                                 anchors.rightMargin: 10
                                 verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Leave blank or 0 to disable budget gauge")
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 12
                                 elide: Text.ElideRight
                                 visible: budgetField.text.length === 0
@@ -426,9 +426,9 @@ Rectangle {
                             implicitWidth: monTxt.implicitWidth + 20
                             height: 32
                             radius: Math.min(4, theme.radius)
-                            color: !dialog.draftSunday ? theme.accent : theme.darkerBackground
+                            color: !dialog.draftSunday ? theme.accent : theme.insetSurface
                             border.width: 1
-                            border.color: !dialog.draftSunday ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                            border.color: !dialog.draftSunday ? theme.accent : theme.elevatedBorder
 
                             Text {
                                 id: monTxt
@@ -449,9 +449,9 @@ Rectangle {
                             implicitWidth: sunTxt.implicitWidth + 20
                             height: 32
                             radius: Math.min(4, theme.radius)
-                            color: dialog.draftSunday ? theme.accent : theme.darkerBackground
+                            color: dialog.draftSunday ? theme.accent : theme.insetSurface
                             border.width: 1
-                            border.color: dialog.draftSunday ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                            border.color: dialog.draftSunday ? theme.accent : theme.elevatedBorder
 
                             Text {
                                 id: sunTxt
@@ -474,9 +474,9 @@ Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: backupRow.implicitHeight + 18
                         radius: Math.min(6, theme.radius)
-                        color: theme.darkerBackground
+                        color: theme.insetSurface
                         border.width: 1
-                        border.color: Qt.alpha(theme.foreground, 0.1)
+                        border.color: theme.panelBorder
 
                         RowLayout {
                             id: backupRow
@@ -498,7 +498,7 @@ Rectangle {
                                 Text {
                                     Layout.fillWidth: true
                                     text: backend.markdownBackupPath
-                                    color: theme.darkForeground
+                                    color: theme.mutedForeground
                                     font.pixelSize: 11
                                     font.family: "JetBrainsMono Nerd Font"
                                     elide: Text.ElideMiddle
@@ -509,9 +509,9 @@ Rectangle {
                                 implicitWidth: openDirTxt.implicitWidth + 18
                                 height: 30
                                 radius: Math.min(4, theme.radius)
-                                color: openDirHov.hovered ? Qt.alpha(theme.accent, 0.2) : theme.darkBackground
+                                color: openDirHov.hovered ? Qt.alpha(theme.accent, 0.2) : theme.panelSurface
                                 border.width: 1
-                                border.color: openDirHov.hovered ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                                border.color: openDirHov.hovered ? theme.accent : theme.elevatedBorder
                                 HoverHandler { id: openDirHov }
 
                                 Text {
@@ -544,7 +544,7 @@ Rectangle {
                         Layout.fillWidth: true
                         wrapMode: Text.WordWrap
                         text: qsTr("Create, rename, recolor, or remove tags for manual sorting.")
-                        color: theme.darkForeground
+                        color: theme.mutedForeground
                         font.pixelSize: 12
                     }
 
@@ -553,9 +553,9 @@ Rectangle {
                         Layout.fillWidth: true
                         implicitHeight: newTagCol.implicitHeight + 18
                         radius: Math.min(6, theme.radius)
-                        color: theme.darkerBackground
+                        color: theme.insetSurface
                         border.width: 1
-                        border.color: newTagField.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.12)
+                        border.color: newTagField.activeFocus ? theme.accent : theme.elevatedBorder
 
                         ColumnLayout {
                             id: newTagCol
@@ -575,7 +575,7 @@ Rectangle {
                                         anchors.fill: parent
                                         verticalAlignment: Text.AlignVCenter
                                         text: qsTr("New tag name (e.g. Things, Coffee)...")
-                                        color: theme.darkForeground
+                                        color: theme.mutedForeground
                                         font.pixelSize: 12
                                         visible: newTagField.text.length === 0
                                         elide: Text.ElideRight
@@ -626,7 +626,7 @@ Rectangle {
 
                                 Text {
                                     text: qsTr("Color:")
-                                    color: theme.darkForeground
+                                    color: theme.mutedForeground
                                     font.pixelSize: 11
                                 }
 
@@ -657,7 +657,7 @@ Rectangle {
                     Text {
                         visible: backend.categories.length === 0
                         text: qsTr("No tags yet — add your first tag above.")
-                        color: theme.darkForeground
+                        color: theme.mutedForeground
                         font.pixelSize: 12
                     }
 
@@ -677,9 +677,9 @@ Rectangle {
                                 Layout.fillWidth: true
                                 implicitHeight: tagRow.isEditing ? tagEditCol.implicitHeight + 16 : 40
                                 radius: Math.min(6, theme.radius)
-                                color: theme.darkerBackground
+                                color: theme.insetSurface
                                 border.width: 1
-                                border.color: tagRow.isEditing ? theme.accent : Qt.alpha(theme.foreground, 0.09)
+                                border.color: tagRow.isEditing ? theme.accent : theme.panelBorder
 
                                 // Display row
                                 RowLayout {
@@ -765,9 +765,9 @@ Rectangle {
                                             Layout.fillWidth: true
                                             height: 32
                                             radius: Math.min(4, theme.radius)
-                                            color: theme.background
+                                            color: theme.panelSurface
                                             border.width: 1
-                                            border.color: editTagNameInput.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.14)
+                                            border.color: editTagNameInput.activeFocus ? theme.accent : theme.elevatedBorder
 
                                             TextInput {
                                                 id: editTagNameInput
@@ -795,9 +795,9 @@ Rectangle {
                                             implicitWidth: tCancelTxt.implicitWidth + 16
                                             height: 30
                                             radius: Math.min(4, theme.radius)
-                                            color: theme.background
+                                            color: theme.panelSurface
                                             border.width: 1
-                                            border.color: Qt.alpha(theme.foreground, 0.12)
+                                            border.color: theme.elevatedBorder
                                             Text { id: tCancelTxt; anchors.centerIn: parent; text: qsTr("Cancel"); color: theme.lightForeground; font.pixelSize: 11 }
                                             MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dialog.editingTagId = "" }
                                         }
@@ -862,9 +862,9 @@ Rectangle {
                     implicitWidth: dlgCancelTxt.implicitWidth + 22
                     implicitHeight: 32
                     radius: Math.min(4, theme.radius)
-                    color: dlgCancelHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkerBackground
+                    color: dlgCancelHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.insetSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.12)
+                    border.color: theme.elevatedBorder
                     HoverHandler { id: dlgCancelHov }
                     Text { id: dlgCancelTxt; anchors.centerIn: parent; text: qsTr("Cancel"); color: theme.lightForeground; font.pixelSize: 12 }
                     MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: dialog.visible = false }

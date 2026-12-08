@@ -20,9 +20,8 @@ Item {
     implicitHeight: column.implicitHeight + 6
 
     readonly property color catColor: colorResolver(rowData.colorKey)
-    readonly property color cardSurface: selected ? Qt.lighter(theme.background, theme.isLight ? 0.96 : 1.15)
-                                                  : theme.darkBackground
-    readonly property color subtleBorder: selected ? theme.accent : Qt.alpha(theme.foreground, 0.08)
+    readonly property color cardSurface: selected ? theme.rowSelectedSurface : theme.rowSurface
+    readonly property color subtleBorder: selected ? theme.accent : theme.panelBorder
 
     function commitInlineEdit() {
         if (backend.parseAndUpdateExpense(rowData.id, amountInput.text, noteInput.text,
@@ -76,7 +75,7 @@ Item {
                     void(translator.language)
                     return backend.formatAmount(rowData.daySubtotalCents)
                 }
-                color: theme.darkForeground
+                color: theme.mutedForeground
                 font.pixelSize: 12
                 font.weight: Font.Medium
                 font.family: "JetBrainsMono Nerd Font"
@@ -89,7 +88,7 @@ Item {
             Layout.fillWidth: true
             implicitHeight: root.editing ? editCol.implicitHeight + 20 : 48
             radius: Math.min(8, theme.radius)
-            color: hoverHandler.hovered && !root.editing ? Qt.alpha(theme.selection, 0.45) : root.cardSurface
+            color: hoverHandler.hovered && !root.editing ? Qt.alpha(theme.selection, theme.isGlassy ? 0.55 : 0.45) : root.cardSurface
             border.width: root.selected || root.editing ? 1.5 : 1
             border.color: root.editing ? theme.accent : root.subtleBorder
 
@@ -152,7 +151,7 @@ Item {
                             void(translator.language)
                             return tagBadge.hasTag ? rowData.categoryLabel : qsTr("+ Tag")
                         }
-                        color: tagBadge.hasTag ? root.catColor : theme.darkForeground
+                        color: tagBadge.hasTag ? root.catColor : theme.mutedForeground
                         font.pixelSize: 11
                         font.weight: tagBadge.hasTag ? Font.DemiBold : Font.Normal
                     }
@@ -243,9 +242,9 @@ Item {
                         Layout.preferredWidth: 104
                         height: 34
                         radius: Math.min(4, theme.radius)
-                        color: theme.darkerBackground
+                        color: theme.insetSurface
                         border.width: 1
-                        border.color: amountInput.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.16)
+                        border.color: amountInput.activeFocus ? theme.accent : theme.elevatedBorder
 
                         TextInput {
                             id: amountInput
@@ -268,9 +267,9 @@ Item {
                         Layout.fillWidth: true
                         height: 34
                         radius: Math.min(4, theme.radius)
-                        color: theme.darkerBackground
+                        color: theme.insetSurface
                         border.width: 1
-                        border.color: noteInput.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.16)
+                        border.color: noteInput.activeFocus ? theme.accent : theme.elevatedBorder
 
                         TextInput {
                             id: noteInput
@@ -292,9 +291,9 @@ Item {
                         Layout.preferredWidth: 108
                         height: 34
                         radius: Math.min(4, theme.radius)
-                        color: theme.darkerBackground
+                        color: theme.insetSurface
                         border.width: 1
-                        border.color: dateInput.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.16)
+                        border.color: dateInput.activeFocus ? theme.accent : theme.elevatedBorder
 
                         TextInput {
                             id: dateInput
@@ -335,7 +334,7 @@ Item {
                                 id: noneLabel
                                 anchors.centerIn: parent
                                 text: qsTr("None")
-                                color: active ? theme.foreground : theme.darkForeground
+                                color: active ? theme.foreground : theme.mutedForeground
                                 font.pixelSize: 11
                                 font.weight: active ? Font.DemiBold : Font.Normal
                             }
@@ -384,9 +383,9 @@ Item {
                         implicitWidth: cancelTxt.implicitWidth + 20
                         implicitHeight: 28
                         radius: Math.min(4, theme.radius)
-                        color: cancelHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkerBackground
+                        color: cancelHov.hovered ? Qt.alpha(theme.foreground, 0.12) : theme.insetSurface
                         border.width: 1
-                        border.color: Qt.alpha(theme.foreground, 0.12)
+                        border.color: theme.elevatedBorder
                         HoverHandler { id: cancelHov }
                         Text { id: cancelTxt; anchors.centerIn: parent; text: qsTr("Cancel"); color: theme.lightForeground; font.pixelSize: 12 }
                         MouseArea { anchors.fill: parent; cursorShape: Qt.PointingHandCursor; onClicked: root.cancelEditRequested() }

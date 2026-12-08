@@ -5,6 +5,7 @@
 #include <QQmlApplicationEngine>
 #include <QQmlContext>
 #include <QQuickStyle>
+#include <QQuickWindow>
 #include <QStringList>
 #include <QUrl>
 #include <memory>
@@ -38,6 +39,7 @@ int main(int argc, char *argv[]) {
     app.setWindowIcon(QIcon::fromTheme("tally"));
 
     QQuickStyle::setStyle("Material");
+    QQuickWindow::setDefaultAlphaBuffer(true);
 
     // Installed before anything is translated, and every qsTr() binding is
     // re-evaluated when the Omarchy language changes.

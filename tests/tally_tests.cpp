@@ -269,6 +269,65 @@ private slots:
         QTRY_COMPARE(rounded.radius(), 6);
     }
 
+    void themeFollowsOmarchyWindowOpacityAndGlassyLive()
+    {
+        QTemporaryDir dir;
+        QDir(dir.path()).mkpath("theme");
+        write(dir.path() + "/theme/colors.toml",
+              "mode = \"dark\"\naccent = \"#7fbbb3\"\nbackground = \"#2d353b\"\n"
+              "dark_background = \"#21272c\"\ndarker_background = \"#181d20\"\n"
+              "lighter_background = \"#343f44\"\nforeground = \"#d3c6aa\"\n"
+              "light_foreground = \"#9da9a0\"\ndark_foreground = \"#4f585e\"\n");
+
+        Theme theme(dir.path());
+        QCOMPARE(theme.transparencyMode(), QString("transparent"));
+        QVERIFY(!theme.isGlassy());
+        QCOMPARE(theme.windowSurface().alpha(), 255);
+        QCOMPARE(theme.panelSurface().alpha(), 255);
+        QCOMPARE(theme.elevatedSurface().alpha(), 255);
+        QCOMPARE(theme.mutedForeground(), QColor("#4f585e"));
+
+        // Toggling Glassy Windows on live updates translucency & contrast without restart.
+        QDir(dir.path()).mkpath("toggles/hypr");
+        const QString glassyToggle = dir.path() + "/toggles/hypr/window-glassy.lua";
+        const QString opaqueToggle = dir.path() + "/toggles/hypr/window-opaque.lua";
+        write(glassyToggle, "o.window(\".*\", { opacity = \"0.75 0.75\" })\n");
+        QTRY_COMPARE(theme.transparencyMode(), QString("glassy"));
+        QVERIFY(theme.isGlassy());
+        QVERIFY(theme.windowSurface().alpha() < 255);
+        QVERIFY(theme.windowTopSheen().alpha() < 255);
+        QVERIFY(theme.panelSurface().alpha() < 255);
+        QVERIFY(theme.elevatedSurface().alpha() < 255);
+        QVERIFY(theme.insetSurface().alpha() < 255);
+        QVERIFY(theme.rowSurface().alpha() < 255);
+        QVERIFY(theme.dialogSurface().alpha() < 255);
+        QVERIFY(theme.mutedForeground() != QColor("#4f585e"));
+
+        // Light themes keep clear legibility in glassy mode too.
+        write(dir.path() + "/theme/colors.toml",
+              "mode = \"light\"\naccent = \"#1e66f5\"\nbackground = \"#eff1f5\"\n"
+              "dark_background = \"#e6e9ef\"\ndarker_background = \"#dce0e8\"\n"
+              "lighter_background = \"#ffffff\"\nforeground = \"#4c4f69\"\n"
+              "light_foreground = \"#5c5f77\"\ndark_foreground = \"#8c8fa1\"\n");
+        QTRY_VERIFY(theme.isLight());
+        QVERIFY(theme.isGlassy());
+        QVERIFY(theme.surfaceOpacity() > 0.6);
+        QVERIFY(theme.windowSurface().alpha() < 255);
+
+        // Switching from Glassy -> Opaque -> Transparent restores solid surfaces.
+        QFile::remove(glassyToggle);
+        write(opaqueToggle, "o.window({ tag = \"transparent-window\" }, { opacity = \"1 1\" })\n");
+        QTRY_COMPARE(theme.transparencyMode(), QString("opaque"));
+        QVERIFY(!theme.isGlassy());
+        QCOMPARE(theme.windowSurface().alpha(), 255);
+        QCOMPARE(theme.panelSurface().alpha(), 255);
+
+        QFile::remove(opaqueToggle);
+        QTRY_COMPARE(theme.transparencyMode(), QString("transparent"));
+        QVERIFY(!theme.isGlassy());
+        QCOMPARE(theme.windowSurface().alpha(), 255);
+    }
+
     void translatorFollowsOmarchyLanguageAndPlurals()
     {
         QTemporaryDir dir;
@@ -390,6 +449,7 @@ private slots:
     {
         QTemporaryDir dir;
         QQuickStyle::setStyle("Material");
+        QQuickWindow::setDefaultAlphaBuffer(true);
 
         Translator translator(dir.path() + "/language");
         Theme theme(dir.path());
@@ -454,6 +514,16 @@ private slots:
         const QImage grab = window->grabWindow();
         QVERIFY(!grab.isNull());
         QVERIFY(grab.width() >= 900);
+        QCOMPARE(qAlpha(grab.pixel(2, 2)), 255);
+
+        // Enabling Glassy Windows live transitions the Qt Quick backing surface to translucent RGBA.
+        QDir(dir.path()).mkpath("toggles/hypr");
+        write(dir.path() + "/toggles/hypr/window-glassy.lua", "o.window(\".*\", { opacity = \"0.75 0.75\" })\n");
+        QTRY_VERIFY(theme.isGlassy());
+        QTest::qWait(40);
+        const QImage glassyGrab = window->grabWindow();
+        QVERIFY(!glassyGrab.isNull());
+        QVERIFY(qAlpha(glassyGrab.pixel(2, 2)) < 255);
     }
 
 private:

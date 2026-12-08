@@ -11,7 +11,7 @@ ApplicationWindow {
     minimumHeight: 620
     visible: true
     title: qsTr("Tally")
-    color: theme.darkerBackground
+    color: "transparent"
 
     Material.theme: theme.isLight ? Material.Light : Material.Dark
     Material.accent: theme.accent
@@ -223,6 +223,30 @@ ApplicationWindow {
     Shortcut { sequence: "Delete"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.helpVisible; onActivated: win.deleteSelectedExpense() }
     Shortcut { sequence: "Backspace"; context: Qt.ApplicationShortcut; enabled: !win.typing && !win.helpVisible; onActivated: win.deleteSelectedExpense() }
 
+    // Full-window canvas so Omarchy's Glassy Windows toggle switches smoothly
+    // between solid opaque fills and translucent frosted glass.
+    Rectangle {
+        id: windowBackdrop
+        anchors.fill: parent
+        color: theme.windowSurface
+        gradient: theme.isGlassy ? windowGlassGradient : null
+
+        Gradient {
+            id: windowGlassGradient
+            GradientStop { position: 0.0; color: theme.windowTopSheen }
+            GradientStop { position: 1.0; color: theme.windowSurface }
+        }
+
+        Rectangle {
+            visible: theme.isGlassy
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.top: parent.top
+            height: 1
+            color: Qt.alpha(theme.foreground, theme.isLight ? 0.25 : 0.1)
+        }
+    }
+
     // Right-to-left languages mirror the window; the Translator sets the
     // application's layout direction.
     Item {
@@ -272,9 +296,9 @@ ApplicationWindow {
                     implicitHeight: 32
                     implicitWidth: navRow.implicitWidth + 12
                     radius: theme.radius
-                    color: theme.darkBackground
+                    color: theme.panelSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.09)
+                    border.color: theme.panelBorder
                     Layout.leftMargin: 6
 
                     RowLayout {
@@ -351,9 +375,9 @@ ApplicationWindow {
                         implicitWidth: 32
                         implicitHeight: 32
                         radius: theme.radius
-                        color: undoHov.hovered && backend.canUndo ? Qt.alpha(theme.foreground, 0.1) : theme.darkBackground
+                        color: undoHov.hovered && backend.canUndo ? Qt.alpha(theme.foreground, 0.12) : theme.panelSurface
                         border.width: 1
-                        border.color: Qt.alpha(theme.foreground, 0.08)
+                        border.color: theme.panelBorder
                         opacity: backend.canUndo ? 1.0 : 0.4
 
                         Text { anchors.centerIn: parent; text: "↶"; color: theme.foreground; font.pixelSize: 15 }
@@ -372,9 +396,9 @@ ApplicationWindow {
                         implicitWidth: 32
                         implicitHeight: 32
                         radius: theme.radius
-                        color: redoHov.hovered && backend.canRedo ? Qt.alpha(theme.foreground, 0.1) : theme.darkBackground
+                        color: redoHov.hovered && backend.canRedo ? Qt.alpha(theme.foreground, 0.12) : theme.panelSurface
                         border.width: 1
-                        border.color: Qt.alpha(theme.foreground, 0.08)
+                        border.color: theme.panelBorder
                         opacity: backend.canRedo ? 1.0 : 0.4
 
                         Text { anchors.centerIn: parent; text: "↷"; color: theme.foreground; font.pixelSize: 15 }
@@ -396,9 +420,9 @@ ApplicationWindow {
                     implicitHeight: 32
                     implicitWidth: cfgRow.implicitWidth + 18
                     radius: theme.radius
-                    color: cfgHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkBackground
+                    color: cfgHov.hovered ? Qt.alpha(theme.foreground, 0.12) : theme.panelSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.1)
+                    border.color: theme.panelBorder
 
                     HoverHandler { id: cfgHov }
                     ToolTip.visible: cfgHov.hovered
@@ -435,9 +459,9 @@ ApplicationWindow {
                     implicitHeight: 32
                     implicitWidth: impLbl.implicitWidth + 16
                     radius: theme.radius
-                    color: impHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkBackground
+                    color: impHov.hovered ? Qt.alpha(theme.foreground, 0.12) : theme.panelSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.08)
+                    border.color: theme.panelBorder
 
                     HoverHandler { id: impHov }
                     ToolTip.visible: impHov.hovered
@@ -451,9 +475,9 @@ ApplicationWindow {
                     implicitHeight: 32
                     implicitWidth: expLbl.implicitWidth + 16
                     radius: theme.radius
-                    color: expHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkBackground
+                    color: expHov.hovered ? Qt.alpha(theme.foreground, 0.12) : theme.panelSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.08)
+                    border.color: theme.panelBorder
 
                     HoverHandler { id: expHov }
                     ToolTip.visible: expHov.hovered
@@ -468,9 +492,9 @@ ApplicationWindow {
                     width: 32
                     height: 32
                     radius: theme.radius
-                    color: helpHov.hovered ? Qt.alpha(theme.foreground, 0.1) : theme.darkBackground
+                    color: helpHov.hovered ? Qt.alpha(theme.foreground, 0.12) : theme.panelSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.1)
+                    border.color: theme.panelBorder
 
                     HoverHandler { id: helpHov }
                     ToolTip.visible: helpHov.hovered
@@ -491,9 +515,9 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 108
                     radius: theme.radius
-                    color: theme.darkBackground
+                    color: theme.panelSurface
                     border.width: backend.scope === "day" ? 1.5 : 1
-                    border.color: backend.scope === "day" ? theme.accent : Qt.alpha(theme.foreground, 0.08)
+                    border.color: backend.scope === "day" ? theme.accent : theme.panelBorder
 
                     MouseArea {
                         anchors.fill: parent
@@ -555,7 +579,7 @@ ApplicationWindow {
                                     void(translator.language)
                                     return qsTr("%n expenses", "", backend.dayCount)
                                 }
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                                 Layout.fillWidth: true
                             }
@@ -566,7 +590,7 @@ ApplicationWindow {
                                     void(translator.language)
                                     return qsTr("Avg %1/d").arg(backend.formatAmount(backend.monthDailyAvgCents))
                                 }
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                             }
                         }
@@ -578,9 +602,9 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 108
                     radius: theme.radius
-                    color: theme.darkBackground
+                    color: theme.panelSurface
                     border.width: backend.scope === "week" ? 1.5 : 1
-                    border.color: backend.scope === "week" ? theme.accent : Qt.alpha(theme.foreground, 0.08)
+                    border.color: backend.scope === "week" ? theme.accent : theme.panelBorder
 
                     MouseArea {
                         anchors.fill: parent
@@ -609,7 +633,7 @@ ApplicationWindow {
                                     void(translator.language)
                                     return "· " + backend.weekRangeLabel
                                 }
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
@@ -678,7 +702,7 @@ ApplicationWindow {
                                     void(translator.language)
                                     return qsTr("%n expenses", "", backend.weekCount)
                                 }
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
@@ -694,7 +718,7 @@ ApplicationWindow {
                                     return (pct > 0 ? "↑ " + pct + "%" : (pct < 0 ? "↓ " + Math.abs(pct) + "%" : "— 0%"))
                                            + " " + qsTr("vs last wk")
                                 }
-                                color: pct > 0 ? theme.orange : (pct < 0 ? theme.green : theme.darkForeground)
+                                color: pct > 0 ? theme.orange : (pct < 0 ? theme.green : theme.mutedForeground)
                                 font.pixelSize: 11
                                 font.weight: Font.DemiBold
                                 elide: Text.ElideRight
@@ -708,9 +732,9 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     Layout.preferredHeight: 108
                     radius: theme.radius
-                    color: theme.darkBackground
+                    color: theme.panelSurface
                     border.width: backend.scope === "month" ? 1.5 : 1
-                    border.color: backend.scope === "month" ? theme.accent : Qt.alpha(theme.foreground, 0.08)
+                    border.color: backend.scope === "month" ? theme.accent : theme.panelBorder
 
                     MouseArea {
                         anchors.fill: parent
@@ -739,7 +763,7 @@ ApplicationWindow {
                                     void(translator.language)
                                     return "· " + backend.monthLabel
                                 }
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                                 Layout.fillWidth: true
                                 elide: Text.ElideRight
@@ -814,7 +838,7 @@ ApplicationWindow {
                                         return qsTr("%n expenses", "", backend.monthCount)
                                     }
                                     color: backend.monthlyBudgetCents > 0 && backend.monthSumCents > backend.monthlyBudgetCents
-                                           ? theme.red : theme.darkForeground
+                                           ? theme.red : theme.mutedForeground
                                     font.pixelSize: 11
                                     Layout.fillWidth: true
                                     elide: Text.ElideRight
@@ -826,7 +850,7 @@ ApplicationWindow {
                                         void(translator.language)
                                         return qsTr("Pace %1").arg(backend.formatAmount(backend.monthProjectedCents))
                                     }
-                                    color: theme.darkForeground
+                                    color: theme.mutedForeground
                                     font.pixelSize: 11
                                 }
                             }
@@ -840,9 +864,9 @@ ApplicationWindow {
                 Layout.fillWidth: true
                 implicitHeight: dockCol.implicitHeight + 20
                 radius: theme.radius
-                color: theme.background
+                color: theme.elevatedSurface
                 border.width: quickInput.activeFocus ? 1.5 : 1
-                border.color: quickInput.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.12)
+                border.color: quickInput.activeFocus ? theme.accent : theme.elevatedBorder
 
                 ColumnLayout {
                     id: dockCol
@@ -869,7 +893,7 @@ ApplicationWindow {
                                 anchors.fill: parent
                                 verticalAlignment: Text.AlignVCenter
                                 text: qsTr("Add expense — e.g. 14.50 coffee, 45/3 dinner #food @yesterday")
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 14
                                 visible: quickInput.text.length === 0
                                 elide: Text.ElideRight
@@ -938,9 +962,9 @@ ApplicationWindow {
                                 implicitWidth: dateChip.implicitWidth + 12
                                 implicitHeight: 26
                                 radius: Math.min(4, theme.radius)
-                                color: theme.darkerBackground
+                                color: theme.insetSurface
                                 border.width: 1
-                                border.color: Qt.alpha(theme.foreground, 0.12)
+                                border.color: theme.elevatedBorder
 
                                 Text {
                                     id: dateChip
@@ -1076,7 +1100,7 @@ ApplicationWindow {
                                 id: repTitle
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Repeat:")
-                                color: theme.darkForeground
+                                color: theme.mutedForeground
                                 font.pixelSize: 11
                             }
                         }
@@ -1090,7 +1114,7 @@ ApplicationWindow {
                                 implicitWidth: Math.min(210, repRow.implicitWidth + 14)
                                 implicitHeight: 24
                                 radius: Math.min(4, theme.radius)
-                                color: repHov.hovered ? Qt.alpha(repChip.c, 0.22) : theme.darkerBackground
+                                color: repHov.hovered ? Qt.alpha(repChip.c, 0.22) : theme.insetSurface
                                 border.width: 1
                                 border.color: Qt.alpha(repChip.c, 0.35)
                                 clip: true
@@ -1144,9 +1168,9 @@ ApplicationWindow {
                     Layout.fillHeight: true
                     Layout.preferredWidth: 58
                     radius: theme.radius
-                    color: theme.background
+                    color: theme.elevatedSurface
                     border.width: 1
-                    border.color: Qt.alpha(theme.foreground, 0.08)
+                    border.color: theme.panelBorder
 
                     ColumnLayout {
                         anchors.fill: parent
@@ -1173,9 +1197,9 @@ ApplicationWindow {
                                         implicitWidth: scTxt.implicitWidth + 16
                                         implicitHeight: 28
                                         radius: Math.min(4, theme.radius)
-                                        color: active ? theme.accent : theme.darkerBackground
+                                        color: active ? theme.accent : theme.insetSurface
                                         border.width: 1
-                                        border.color: active ? theme.accent : Qt.alpha(theme.foreground, 0.08)
+                                        border.color: active ? theme.accent : theme.panelBorder
 
                                         Text {
                                             id: scTxt
@@ -1200,9 +1224,9 @@ ApplicationWindow {
                                 Layout.fillWidth: true
                                 height: 28
                                 radius: Math.min(4, theme.radius)
-                                color: theme.darkerBackground
+                                color: theme.insetSurface
                                 border.width: 1
-                                border.color: searchInput.activeFocus ? theme.accent : Qt.alpha(theme.foreground, 0.08)
+                                border.color: searchInput.activeFocus ? theme.accent : theme.panelBorder
 
                                 RowLayout {
                                     anchors.fill: parent
@@ -1210,7 +1234,7 @@ ApplicationWindow {
                                     anchors.rightMargin: 8
                                     spacing: 6
 
-                                    Text { text: "⌕"; color: theme.darkForeground; font.pixelSize: 13 }
+                                    Text { text: "⌕"; color: theme.mutedForeground; font.pixelSize: 13 }
 
                                     Item {
                                         Layout.fillWidth: true
@@ -1220,7 +1244,7 @@ ApplicationWindow {
                                             anchors.fill: parent
                                             verticalAlignment: Text.AlignVCenter
                                             text: qsTr("Filter (/)")
-                                            color: theme.darkForeground
+                                            color: theme.mutedForeground
                                             font.pixelSize: 12
                                             visible: searchInput.text.length === 0
                                         }
@@ -1240,7 +1264,7 @@ ApplicationWindow {
                                     Text {
                                         visible: searchInput.text.length > 0
                                         text: "✕"
-                                        color: theme.darkForeground
+                                        color: theme.mutedForeground
                                         font.pixelSize: 11
                                         MouseArea {
                                             anchors.fill: parent
@@ -1292,7 +1316,7 @@ ApplicationWindow {
                                     text: backend.searchQuery !== ""
                                         ? qsTr("Press Esc to clear your filter or switch to Week / Month view.")
                                         : qsTr("Type an amount and description above, or try one of these shortcuts:")
-                                    color: theme.darkForeground
+                                    color: theme.mutedForeground
                                     font.pixelSize: 12
                                 }
 
@@ -1313,7 +1337,7 @@ ApplicationWindow {
                                             implicitWidth: exLbl.implicitWidth + 16
                                             implicitHeight: 28
                                             radius: Math.min(4, theme.radius)
-                                            color: theme.darkerBackground
+                                            color: theme.insetSurface
                                             border.width: 1
                                             border.color: Qt.alpha(theme.accent, 0.4)
 
@@ -1396,7 +1420,7 @@ ApplicationWindow {
             implicitWidth: toastRow.implicitWidth + 24
             implicitHeight: 38
             radius: theme.radius
-            color: theme.lighterBackground
+            color: theme.toastSurface
             border.width: 1
             border.color: backend.statusIsError ? theme.red : theme.accent
             z: 30
